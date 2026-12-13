@@ -8,6 +8,7 @@ import tools
 from pipeline.state import Job
 from pipeline.targets import (
     CompanyMatcher,
+    is_job_list,
     is_landing_page,
     nothing_found,
     slugs,
@@ -129,6 +130,21 @@ def test_slugs_are_compact_then_hyphenated_and_capped() -> None:
 )
 def test_pages_that_list_jobs_are_not_postings(url: str, landing: bool) -> None:
     assert is_landing_page(url) is landing
+
+
+@pytest.mark.parametrize(
+    ("title", "is_list"),
+    [
+        ("$70k-$136k Apple Data Analyst Jobs Washington, DC Hiring Now", True),
+        ("60 Jpmorgan Chase & Co Data Analyst Jobs Hiring Near You", True),
+        ("Now Hiring: 25 Apple Data Analyst Jobs", True),
+        ("Business Data Analyst - Jobs at Apple", False),
+        ("Ramp hiring Data Analyst in New York | LinkedIn", False),
+        ("2027 New Grad Data Analyst", False),
+    ],
+)
+def test_titles_of_job_lists(title: str, is_list: bool) -> None:
+    assert is_job_list(title) is is_list
 
 
 def job(title: str) -> Job:

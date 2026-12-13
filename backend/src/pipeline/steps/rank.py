@@ -88,6 +88,9 @@ def _fallback_jobs(jobs: list[JobPosting], targets: Targets) -> list[JobPosting]
         jobs = [j for j in jobs if targets.companies.match(j.company)]
     if targets.roles:
         jobs = [j for j in jobs if title_matches(j, targets.role_titles)]
+    else:
+        # Google also returns a company's other pages, which only the ranker tells from postings.
+        jobs = [j for j in jobs if j.source != "google_search"]
     return jobs
 
 

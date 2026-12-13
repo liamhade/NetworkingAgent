@@ -154,6 +154,17 @@ _LANDING_PAGES = {
 }  # fmt: skip
 
 
+_LIST_TITLE = re.compile(
+    r"^(now hiring: *)?\d[\d,+]* .*\bjobs\b|\bjobs\b.*\b(hiring (now|near)|near you|open roles)\b",
+    re.IGNORECASE,
+)
+
+
+def is_job_list(title: str) -> bool:
+    """True for the title of a job site's list: "60 Ramp Jobs Hiring Near You"."""
+    return bool(_LIST_TITLE.search(title))
+
+
 def is_landing_page(url: str) -> bool:
     """True for a page that lists jobs rather than being one: an ATS board, a site's home or
     its careers page. Google returns these for a company name; they are not open positions."""

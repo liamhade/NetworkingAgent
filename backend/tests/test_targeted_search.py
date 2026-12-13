@@ -189,7 +189,9 @@ def test_google_is_asked_only_for_companies_without_a_job(scripted_model, source
         j3=verdict("j3", company="Stripe, Inc."), j4=verdict("j4", company="Acme Consulting")
     )
     event, _ = search(limited(companies=["Ramp", "Stripe"]), Model(scripted_model, ranker))
-    assert sources.called("google_search") == ['"Stripe" careers jobs']
+    assert sources.called("google_search") == [
+        '"Stripe" "Data Analyst" OR "Analytics Engineer" jobs'
+    ]
     results = found(event)
     assert set(results) == {"Ramp", "Stripe"}
     assert len(results["Stripe"]) == 2
@@ -390,6 +392,14 @@ def test_a_failed_ranking_keeps_only_jobs_on_target(scripted_model, sources) -> 
         Model(scripted_model, down, plan(role_titles=["Chef"])),
     )
     assert "ranking step failed" in error(event)
+
+
+def test_a_failed_ranking_drops_google_pages_nobody_checked(scripted_model, sources) -> None:
+    sources.jobs = []
+    sources.google = [{"title": "Working here", "url": "https://stripe.com/careers/life"}]
+    request = limited(companies=["Stripe"])
+    event, _ = search(request, Model(scripted_model, RuntimeError("down")))
+    assert error(event).startswith("No open positions found at Stripe")
 
 
 # --- the filter's order --------------------------------------------------------------

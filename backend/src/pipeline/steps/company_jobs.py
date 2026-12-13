@@ -23,7 +23,7 @@ from pipeline.state import Job
 from pipeline.steps.collect import GOOGLE_PER_QUERY, JobCollector, _job_from
 from pipeline.steps.common import call, plural, short, status
 from pipeline.steps.filter import far_from
-from pipeline.targets import Targets, is_landing_page, role_words, slugs, title_overlap
+from pipeline.targets import Targets, is_job_list, is_landing_page, role_words, slugs, title_overlap
 from schemas import TraceStep
 from usajobs.models import JobFilter as UsajobsFilter
 
@@ -63,7 +63,7 @@ def _at_target(job: Job, targets: Targets) -> Job | None:
     """`job` with its company in the user's spelling, or None if it is another employer's."""
     matcher = targets.companies
     if job.source == "google_search":
-        if is_landing_page(job.url):
+        if is_landing_page(job.url) or is_job_list(job.title):
             return None
         company = matcher.match_url(job.url)
         if company is None:
@@ -147,8 +147,11 @@ def _ats_jobs(targets: Targets, location: str, collector: JobCollector) -> None:
 
 
 def _google_query(company: str, targets: Targets) -> str:
-    """`"Ramp" "Data Analyst" OR "BI Analyst" jobs`. Google binds OR to its neighbours."""
-    names = [r.replace('"', " ").strip() for r in targets.role_titles] if targets.roles else []
+    """`"Ramp" "Data Analyst" OR "BI Analyst" jobs`. Google binds OR to its neighbours.
+
+    Without target roles these are the plan's titles for the profile: the company's name with
+    "careers" finds its careers pages, not its postings."""
+    names = [r.replace('"', " ").strip() for r in targets.role_titles]
     short_names = [n for n in names if role_words(n) and len(n.split()) <= MAX_QUERY_ROLE_WORDS]
     unique = list({n.lower(): n for n in reversed(short_names)}.values())[::-1]
     roles = " OR ".join(f'"{n}"' for n in unique[:MAX_QUERY_ROLES])
