@@ -3,28 +3,27 @@
 import logging
 import math
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from pydantic import BaseModel
 
 import ats
 import config
 import tools
-from boards import BoardsConfig, effective_limit, is_on
+from boards import BoardsConfig, is_on
 from builtin_nyc.models import CompanyFilter, JobFilter
 from conservation_jobboard.models import JobFilter as ConservationJobFilter
-from experience import years_required
 from pipeline.state import (
-    Job,
     ListedCompany,
     PipelineState,
     SearchPlan,
 )
-from pipeline.steps.common import call, plural, short, status, url_key
+from pipeline.steps.collect import GOOGLE_PER_QUERY, JobCollector, JobSearch
+from pipeline.steps.common import call, short, status
+from pipeline.steps.company_jobs import find_company_jobs
 from pipeline.steps.plan import MIN_JOBS_BEFORE_GOOGLE, google_fallback_query
-from schemas import (
-    TraceStep,
-)
+from pipeline.targets import Targets, nothing_found
+from schemas import SearchRequest, TraceStep
 from usajobs.models import JobFilter as UsajobsFilter
 
 log = logging.getLogger(__name__)
@@ -35,41 +34,8 @@ T = TypeVar("T", bound=BaseModel)
 # ------------------------------------------------------------------------- find_jobs
 
 
-def _job_from(source: str, raw: dict[str, Any]) -> Job:
-    if source == "google_search":
-        return Job(
-            id="",
-            source=source,
-            title=raw.get("title") or "",
-            url=raw.get("url") or "",
-            summary=f"{raw.get('site') or ''}: {raw.get('snippet') or ''}".strip(": "),
-            years_required=years_required(raw.get("title"), raw.get("snippet")),
-        )
-    details = [raw.get(k) for k in ("job_type", "experience", "deadline", "summary")]
-    return Job(
-        id="",
-        source=source,
-        title=raw.get("title") or "",
-        url=raw.get("url") or "",
-        company=raw.get("company") or "",
-        company_url=raw.get("company_url") or "",
-        location=raw.get("location") or raw.get("work_arrangement") or "",
-        salary=raw.get("salary") or "",
-        summary=" · ".join(str(d) for d in details if d),
-        level=raw.get("experience_level") or "",
-        years_required=raw.get("years_required") or "",
-        description=raw.get("description") or "",
-        posted_at=raw.get("posted_at") or "",
-    )
-
-
 BUILTIN_PER_QUERY = 15
 """Jobs asked of one BuiltInNYC / Conservation Job Board query (the tools' default)."""
-GOOGLE_PER_QUERY = 10
-"""Results asked of one Google job search (the tool's default)."""
-
-JobSearch = tuple[str, int, str, str, dict, Callable[[int], list]]
-"""(board id, most jobs per query, source, label, args, run(n)) of one planned job search."""
 
 
 def _job_searches(plan: SearchPlan, boards: BoardsConfig) -> list[JobSearch]:
@@ -219,80 +185,22 @@ def _ats_searches(
                 )
 
 
-def find_jobs_node(state: PipelineState) -> dict:
-    plan = state["plan"]
-    boards = state["request"].boards
-    jobs: list[Job] = []
-    seen: set[str] = set()
-    trace: list[TraceStep] = []
-    # Jobs each board may still add; a board that is off (or unavailable) has 0.
-    budget = {board_id: effective_limit(boards, board_id) for board_id in boards}
-
-    def run(search: JobSearch) -> int:
-        board_id, per_query, source, label, args, fn = search
-        remaining = budget[board_id]
-        if remaining <= 0:
-            trace.append(
-                TraceStep(
-                    step="find_jobs",
-                    source=source,
-                    args=args,
-                    note=f"skipped: {board_id} reached its limit of {boards[board_id].max_jobs}",
-                )
-            )
-            return 0
-        status(f"Searching {label}")
-        n = min(per_query, remaining)
-        found, step = call("find_jobs", source, args, lambda: fn(n))
-        trace.append(step)
-        if found is None:
-            status(f"{label} failed: {short(step.error, 120)}")
-            return 0
-        added = 0
-        for raw in found:
-            if added >= remaining:
-                break
-            job = _job_from(source, raw)
-            key = url_key(job.url)
-            if not job.url or not job.title or key in seen:
-                continue
-            seen.add(key)
-            jobs.append(job.model_copy(update={"id": f"j{len(jobs) + 1}"}))
-            added += 1
-        budget[board_id] -= added
-        step.note = f"{added} new"
-        status(f"{label}: {plural(len(found), 'job')}")
-        return added
-
-    off = [board_id for board_id, setting in boards.items() if not setting.enabled]
-    if off:
-        trace.append(
-            TraceStep(
-                step="find_jobs",
-                source="boards",
-                args={"off": off},
-                note="not searched, turned off: " + ", ".join(off),
-            )
-        )
-    if plan.usajobs and boards["usajobs"].enabled and not config.usajobs_configured():
-        trace.append(
-            TraceStep(
-                step="find_jobs",
-                source="usajobs",
-                args={"queries": len(plan.usajobs)},
-                note="skipped: USAJOBS_API_KEY and USAJOBS_EMAIL are not both configured",
-            )
-        )
+def _planned_searches(
+    plan: SearchPlan, request: SearchRequest, collector: JobCollector
+) -> list[ListedCompany]:
+    """Run the plan's searches, adding their jobs to `collector`; returns the companies the
+    BuiltInNYC company search listed."""
+    boards, trace = request.boards, collector.trace
     for search in _job_searches(plan, boards):
-        run(search)
-    _ats_searches(plan, boards, run, budget, trace)
+        collector.run(search)
+    _ats_searches(plan, boards, collector.run, collector.budget, trace)
     if (
-        len(jobs) < MIN_JOBS_BEFORE_GOOGLE
+        len(collector.jobs) < MIN_JOBS_BEFORE_GOOGLE
         and not plan.google_queries
         and is_on(boards, "google")
-        and budget["google"] > 0
+        and collector.budget["google"] > 0
     ):
-        run(google_job_search(google_fallback_query(plan, state["request"])))
+        collector.run(google_job_search(google_fallback_query(plan, request)))
         trace[-1].note += "; fallback: too few jobs from the planned sources"
 
     listed: list[ListedCompany] = []
@@ -311,11 +219,53 @@ def find_jobs_node(state: PipelineState) -> dict:
         for raw in found or []:
             about = raw.get("mission") or raw.get("description") or ""
             listed.append(ListedCompany(name=raw["name"], url=raw.get("url") or "", about=about))
+    return listed
 
-    update: dict = {"jobs": jobs, "listed_companies": listed, "trace": trace}
-    if not jobs and not listed:
-        update["error"] = (
+
+def find_jobs_node(state: PipelineState) -> dict:
+    plan, request = state["plan"], state["request"]
+    boards = request.boards
+    collector = JobCollector(boards)
+    trace = collector.trace
+    targets = Targets.of(request, plan)
+
+    off = [board_id for board_id, setting in boards.items() if not setting.enabled]
+    if off:
+        trace.append(
+            TraceStep(
+                step="find_jobs",
+                source="boards",
+                args={"off": off},
+                note="not searched, turned off: " + ", ".join(off),
+            )
+        )
+    wanted = bool(plan.usajobs) or targets.limit_companies
+    if wanted and boards["usajobs"].enabled and not config.usajobs_configured():
+        trace.append(
+            TraceStep(
+                step="find_jobs",
+                source="usajobs",
+                args={"queries": len(plan.usajobs)},
+                note="skipped: USAJOBS_API_KEY and USAJOBS_EMAIL are not both configured",
+            )
+        )
+    listed: list[ListedCompany] = []
+    if targets.limit_companies:
+        find_company_jobs(targets, request.location or plan.location, collector)
+    else:
+        listed = _planned_searches(plan, request, collector)
+
+    update: dict = {"jobs": collector.jobs, "listed_companies": listed, "trace": trace}
+    if not collector.jobs and not listed:
+        update["error"] = _no_jobs_message(request, targets, trace)
+    return update
+
+
+def _no_jobs_message(request: SearchRequest, targets: Targets, trace: list[TraceStep]) -> str:
+    if not targets:
+        return (
             "No job postings found. Every job source failed or returned nothing; "
             "try broadening what you're looking for."
         )
-    return update
+    failed = any(step.error for step in trace)
+    return nothing_found(request) + (" Some boards could not be reached." if failed else "")

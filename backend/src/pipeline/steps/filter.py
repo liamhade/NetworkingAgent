@@ -6,6 +6,9 @@ those with `complete_jobs` (boards such as builtinnyc.com answer a burst of read
 429, so only jobs that survive are read) and drops, again, jobs whose real requirements turn
 out to be far above the user's level. Every cut is conservative: a job with an unknown
 location or experience is kept, and so is every remote job.
+
+When the user named companies or roles, experience (and, with companies, location) only orders
+the jobs, and a job whose posting turns out to be another company's is dropped.
 """
 
 import re
@@ -16,6 +19,7 @@ from pipeline.state import Job, JobPosting, PipelineState
 from pipeline.steps.background import user_years
 from pipeline.steps.common import name_key, plural, status, url_key
 from pipeline.steps.complete import complete_jobs
+from pipeline.targets import Targets, nothing_found, title_matches
 from schemas import SearchRequest, SearchResults, TraceStep
 
 FAR_YEARS = 4
@@ -105,6 +109,8 @@ def filter_jobs(
     jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
 ) -> tuple[list[Job], dict[str, int]]:
     """The jobs worth reading and ranking, and how many each cut dropped."""
+    if request.companies or request.roles:
+        return _filter_targeted(jobs, request, role_titles, location, limit)
     years = user_years(request)
     unique = dedupe(jobs)
     near = [j for j in unique if not far_from(location, j.location)]
@@ -120,12 +126,56 @@ def filter_jobs(
     return kept, counts
 
 
+def _filter_targeted(
+    jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
+) -> tuple[list[Job], dict[str, int]]:
+    """`filter_jobs` for a search limited to companies or roles. What the user asked for beats
+    their profile: experience never drops a job, nor does location when they named companies.
+    Both only decide who goes first when `limit` cuts the list."""
+    years = user_years(request)
+    unique = dedupe(jobs)
+    near = (
+        unique if request.companies else [j for j in unique if not far_from(location, j.location)]
+    )
+    wanted = [*request.roles, *role_titles]
+
+    def misfit(job: Job) -> tuple[bool, int]:
+        off_role = bool(request.roles) and not title_matches(job, wanted)
+        return off_role, far_from(location, job.location) + too_senior(job, years)
+
+    kept = sorted(order_jobs(near, wanted), key=misfit)[:limit]
+    counts = {
+        "jobs": len(jobs),
+        "duplicates": len(jobs) - len(unique),
+        "far_away": len(unique) - len(near),
+        "too_senior": 0,
+        "over_limit": len(near) - len(kept),
+    }
+    return kept, counts
+
+
+def drop_other_companies(postings: list[JobPosting], targets: Targets) -> list[JobPosting]:
+    """Without the postings whose text showed them to be another employer's. One that still
+    names no company stays: the ranker names it."""
+    kept = []
+    for posting in postings:
+        company = targets.companies.match(posting.company)
+        if company:
+            kept.append(posting.model_copy(update={"company": company}))
+        elif not posting.company.strip():
+            kept.append(posting)
+    return kept
+
+
 def no_jobs_update(state: PipelineState, reason: str, trace: list[TraceStep]) -> dict:
     """The update when no posting is left to rank. If a BuiltInNYC company search listed
     companies, those are not an error (before job ranking such a search returned them):
     the results are empty, with a summary that says why and names the companies. Otherwise
     it is an error, which ends the graph."""
     listed = state.get("listed_companies", [])
+    request = state.get("request")
+    if request and (request.companies or request.roles):
+        return {"postings": [], "error": nothing_found(request), "trace": trace}
     if not listed:
         return {
             "postings": [],
@@ -177,13 +227,20 @@ def filter_node(state: PipelineState) -> dict:
     status(f"Reading {plural(len(kept), 'posting')}")
     completed, read_trace = complete_jobs(kept, max_reads=len(kept))
     trace += read_trace
-    years = user_years(request)
-    postings: list[JobPosting] = [p for p in completed if not too_senior(p, years)]
+    targets = Targets.of(request, plan)
+    postings, args = completed, {"stage": "completed", "too_senior": 0}
+    if targets.limit_companies:
+        postings = drop_other_companies(completed, targets)
+        args["other_company"] = len(completed) - len(postings)
+    if not targets:
+        years = user_years(request)
+        postings = [p for p in completed if not too_senior(p, years)]
+        args["too_senior"] = len(completed) - len(postings)
     trace.append(
         TraceStep(
             step="filter",
             source="filter",
-            args={"stage": "completed", "too_senior": len(completed) - len(postings)},
+            args=args,
             count=len(postings),
             note="years_required re-checked on the posting text",
         )

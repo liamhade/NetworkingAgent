@@ -83,7 +83,20 @@ def format_profile(request: SearchRequest) -> str:
         f"{education}"
         f"<location>{request.location.strip() or 'not specified'}</location>\n"
         f"<looking_for>\n{request.looking_for.strip()}\n</looking_for>"
+        f"{_format_targets(request)}"
     )
+
+
+def _format_targets(request: SearchRequest) -> str:
+    """The companies and roles the search is limited to; "" when there are none."""
+    text = ""
+    if request.companies:
+        items = "\n".join(f"<company>{c}</company>" for c in request.companies)
+        text += f"\n<target_companies>\n{items}\n</target_companies>"
+    if request.roles:
+        items = "\n".join(f"<role>{r}</role>" for r in request.roles)
+        text += f"\n<target_roles>\n{items}\n</target_roles>"
+    return text
 
 
 def short(text: str, limit: int = 60) -> str:

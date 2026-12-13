@@ -7,6 +7,9 @@ outputs, and code runs every search. One prompt per LLM step:
   ...): `plan` node. Profile -> target roles and which job sources to query with which
   filters (`pipeline.state.SearchPlan`). `plan_prompt(boards)` assembles it from the boards
   the search turned on (and, for USAJOBS, only when `config.usajobs_configured()`).
+- `PLAN_ROLES_PROMPT` / `PLAN_COMPANIES_PROMPT` and `RANK_ROLES_PROMPT` /
+  `RANK_COMPANIES_PROMPT`: appended to the plan and rank prompts only when the user named target
+  roles or companies.
 - `RANK_JOBS_PROMPT`: `rank_jobs` node. Job cards (completed postings) -> the best jobs scored
   0-100 for fit, each with a reason (and an alignment note for the top jobs only), plus
   people-search keywords per company (`pipeline.state.JobRanking`). Replaces the old company
@@ -21,6 +24,8 @@ outputs, and code runs every search. One prompt per LLM step:
   `compile_prompt()` / `people_notes_prompt()`), so notes are written in the same call as
   the rest; `{max_chars}` comes from `config.LINKEDIN_MESSAGE_MAX_CHARS`.
 """
+
+from collections.abc import Sequence
 
 import ats
 import config
@@ -172,10 +177,67 @@ no sign-off with the user's name.
 - Never invent facts about the user or the person."""
 
 
-def rank_jobs_prompt(max_jobs: int | None = None) -> str:
-    """`RANK_JOBS_PROMPT` with the job cap (default from config)."""
+PLAN_ROLES_PROMPT = (
+    "\n"
+    "The user named the roles they want in <target_roles> (names or whole job descriptions). "
+    "These rules replace what is said above:\n"
+    "- role_titles: each target role as a short job title, then close variants of it that "
+    "employers use for the same work; at most {titles} in all. The target roles win over the "
+    "background and <looking_for>.\n"
+    "- Every search is for these roles and nothing else, with at least one search per target "
+    "role, even if that is more searches than the limits above allow.\n"
+    "- Leave out filters that could hide them: no experience levels, no category unless it "
+    "surely covers the role."
+)
+
+PLAN_COMPANIES_PROMPT = (
+    "\n"
+    "The user only wants jobs at the companies in <target_companies>. Code searches the job "
+    "sources for those companies itself, so leave every job source's list empty. Fill in "
+    "company_aliases: one entry per target company with at most 2 other names the same employer "
+    'posts jobs under (e.g. "Alphabet" for "Google"); [] if there are none or you are not sure. '
+    "Never list a different company, a product or a competitor."
+)
+
+RANK_ROLES_PROMPT = """
+
+The user named the roles they want in <target_roles> (names or whole job descriptions). These \
+rules come first:
+- matches_role: true only if the job is similar to one of the target roles, judged by the work \
+it involves, not the exact title. A job with a different function is false, even at a good \
+company or with a good profile fit (for "Data Analyst": a business intelligence analyst is \
+similar; a data engineer, a software engineer or an account executive is not). When in doubt \
+because the card says little, judge by the title.
+- Return only jobs that are similar to a target role; the others would not be shown.
+- A similar job above the user's level or far from them is still returned, with the low score \
+the rules above give it."""
+
+RANK_COMPANIES_PROMPT = """
+
+The user only wants jobs at the companies in <target_companies>. These rules come first:
+- company: name the real employer of a card without a company. It can be another company that \
+only mentions a target company, or "" if you can't tell.
+- Leave out cards that are not one open position: a careers page, a list of jobs, an article."""
+
+RANK_ONLY_COMPANIES_PROMPT = """
+- Return every open position, up to {max_jobs}, whatever the role. Weak fits get a low score; \
+they are not left out. This replaces the rule to leave out jobs that clearly do not fit."""
+
+
+def rank_jobs_prompt(
+    max_jobs: int | None = None, companies: bool = False, roles: bool = False
+) -> str:
+    """`RANK_JOBS_PROMPT` with the job cap (default from config), plus the rules for the target
+    `companies` and `roles` of a search that has them."""
     limit = max_jobs if max_jobs is not None else config.MAX_JOBS
-    return RANK_JOBS_PROMPT.format(max_jobs=limit)
+    text = RANK_JOBS_PROMPT.format(max_jobs=limit)
+    if roles:
+        text += RANK_ROLES_PROMPT
+    if companies:
+        text += RANK_COMPANIES_PROMPT
+        if not roles:
+            text += RANK_ONLY_COMPANIES_PROMPT.format(max_jobs=limit)
+    return text
 
 
 def linkedin_message_prompt(max_chars: int | None = None) -> str:
@@ -185,16 +247,27 @@ def linkedin_message_prompt(max_chars: int | None = None) -> str:
     return LINKEDIN_MESSAGE_PROMPT.format(max_chars=limit, target_chars=max(1, limit * 5 // 6))
 
 
+def max_role_titles(roles: int) -> int:
+    """Role titles a plan may hold: 3, or two per target role if that is more."""
+    return max(3, 2 * roles)
+
+
 def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def plan_prompt(boards: BoardsConfig | None = None, usajobs: bool | None = None) -> str:
+def plan_prompt(
+    boards: BoardsConfig | None = None,
+    usajobs: bool | None = None,
+    companies: Sequence[str] = (),
+    roles: Sequence[str] = (),
+) -> str:
     """System prompt of the plan step, describing only the boards that will be searched.
 
     `boards` is the search's config (default: every available board on). A board that is off
     is left out entirely, so the LLM never plans for it. USAJOBS also needs its key
-    (`usajobs` overrides `config.usajobs_configured()` for that check).
+    (`usajobs` overrides `config.usajobs_configured()` for that check). The rules for target
+    `companies` and `roles` are added only when the search has them.
     """
     boards = default_config() if boards is None else boards
     on = set(on_boards(boards))
@@ -215,6 +288,10 @@ def plan_prompt(boards: BoardsConfig | None = None, usajobs: bool | None = None)
         sections.append(ATS_PLAN_PROMPT.replace("{providers}", _join(providers)))
     if "google" in on:
         sections.append(GOOGLE_PLAN_PROMPT)
+    if roles:
+        sections.append(PLAN_ROLES_PROMPT.format(titles=max_role_titles(len(roles))))
+    if companies:
+        sections.append(PLAN_COMPANIES_PROMPT)
     return "\n".join(sections)
 
 

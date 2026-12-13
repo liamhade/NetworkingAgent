@@ -198,6 +198,7 @@ class FakeSources:
     `ats_boards`: boards (or an Exception) for ATS board searches; each provider's search
     returns the boards whose `provider` is its own.
     `ats_board_jobs`: `{slug: list[job] | Exception}` for `ats_jobs`; missing slugs give [].
+    `company_boards`: `{(provider, slug): list[job] | Exception}` for `ats_company_jobs`.
     """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, default_people: int = 3) -> None:
@@ -237,6 +238,8 @@ class FakeSources:
         monkeypatch.setattr(postings, "reader_for", lambda url: None)
         monkeypatch.setattr(tools, "ats_boards", self.fake_ats_boards)
         monkeypatch.setattr(tools, "ats_jobs", self.fake_ats_jobs)
+        self.company_boards: dict[tuple[str, str], list[dict] | Exception] = {}
+        monkeypatch.setattr(tools, "ats_company_jobs", self.fake_ats_company_jobs)
 
     def _source(self, name: str):
         def run(arg: Any, n: int = 15) -> list[dict]:
@@ -297,6 +300,19 @@ class FakeSources:
         if isinstance(result, Exception):
             raise result
         return result[:n]
+
+    def fake_ats_company_jobs(self, provider: str, slugs: list[str], is_company) -> list[dict]:
+        self.calls.append(("ats_company_jobs", (provider, tuple(slugs))))
+        for board in slugs:
+            result = self.company_boards.get((provider, board), [])
+            if isinstance(result, Exception):
+                raise result
+            if own := [j for j in result if is_company(j["company"])]:
+                return own
+        return []
+
+    def called(self, name: str) -> list[Any]:
+        return [arg for source, arg in self.calls if source == name]
 
 
 def ats_board(slug: str, *job_ids: str, provider: str = "greenhouse") -> dict[str, Any]:

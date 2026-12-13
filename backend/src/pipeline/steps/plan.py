@@ -11,11 +11,13 @@ import config
 import prompts
 from boards import on_boards
 from pipeline.state import (
+    CompanyAliases,
     PipelineState,
     SearchPlan,
     UsajobsQuery,
 )
 from pipeline.steps.common import call, format_profile, short, status, structured
+from pipeline.targets import MAX_ALIASES, company_id
 from schemas import (
     SearchRequest,
 )
@@ -30,6 +32,16 @@ MAX_GOOGLE_QUERIES = 2
 MAX_ATS_QUERIES = 2
 MIN_JOBS_BEFORE_GOOGLE = 5
 """Fewer jobs than this from the planned sources (and no Google query planned) adds one."""
+
+QUERY_FIELDS = (
+    "builtin_jobs",
+    "builtin_companies",
+    "conservation_jobs",
+    "usajobs",
+    "ats_jobs",
+    "google_queries",
+)
+"""The plan's searches, one field per job source."""
 
 # ------------------------------------------------------------------------------ plan
 
@@ -63,24 +75,40 @@ def turned_off_queries(plan: SearchPlan, request: SearchRequest) -> list[str]:
 def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
     """Enforce the plan's limits and the search's board config (queries for boards the user
     turned off are dropped, even if the LLM planned them); with no source at all, fall back
-    to one Google query (when Google is on)."""
+    to one Google query (when Google is on). Target roles raise the limits so each role gets
+    its searches; with target companies every planned search is dropped (see `company_jobs`)."""
     off = turned_off_queries(plan, request)
+    roles, companies = len(request.roles), request.companies
+    max_jobs, max_ats, max_google = (
+        max(cap, roles) for cap in (MAX_JOB_QUERIES, MAX_ATS_QUERIES, MAX_GOOGLE_QUERIES)
+    )
+    max_usajobs = config.USAJOBS_MAX_QUERIES and max(config.USAJOBS_MAX_QUERIES, roles)
     plan = plan.model_copy(
         update={
-            "role_titles": [t.strip() for t in plan.role_titles if t.strip()][:3],
-            "builtin_jobs": plan.builtin_jobs[:MAX_JOB_QUERIES],
+            "role_titles": [t.strip() for t in plan.role_titles if t.strip()][
+                : prompts.max_role_titles(roles)
+            ],
+            "builtin_jobs": plan.builtin_jobs[:max_jobs],
             "builtin_companies": plan.builtin_companies[:1],
-            "conservation_jobs": plan.conservation_jobs[:MAX_JOB_QUERIES],
-            "usajobs": [q for q in plan.usajobs if _usajobs_wanted(q)][
-                : config.USAJOBS_MAX_QUERIES
-            ],
-            "ats_jobs": [q for q in plan.ats_jobs if q.keywords.strip()][:MAX_ATS_QUERIES],
-            "google_queries": [q.strip() for q in plan.google_queries if q.strip()][
-                :MAX_GOOGLE_QUERIES
-            ],
+            "conservation_jobs": plan.conservation_jobs[:max_jobs],
+            "usajobs": [q for q in plan.usajobs if _usajobs_wanted(q)][:max_usajobs],
+            "ats_jobs": [q for q in plan.ats_jobs if q.keywords.strip()][:max_ats],
+            "google_queries": [q.strip() for q in plan.google_queries if q.strip()][:max_google],
+            "company_aliases": _known_aliases(plan, request),
         }
     )
     plan = plan.model_copy(update={field: [] for field in off})
+    if companies:
+        # `company_jobs` searches every board for the companies itself.
+        return plan.model_copy(update={field: [] for field in QUERY_FIELDS})
+    if roles:
+        plan = plan.model_copy(
+            update={
+                "builtin_companies": [],  # It would list companies whatever their roles.
+                "builtin_jobs": [_any_level(q) for q in plan.builtin_jobs],
+                "conservation_jobs": [_any_level(q) for q in plan.conservation_jobs],
+            }
+        )
     usajobs_usable = bool(plan.usajobs) and config.usajobs_configured()
     if not _user_off(request, "google") and not (
         plan.builtin_jobs
@@ -93,8 +121,28 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
     return plan
 
 
+def _any_level(query: T) -> T:
+    """The query without its experience filter: with target roles, experience only lowers a
+    job's score."""
+    return query.model_copy(update={"experience_levels": []})
+
+
+def _known_aliases(plan: SearchPlan, request: SearchRequest) -> list[CompanyAliases]:
+    """Aliases of the companies the user named, at most `MAX_ALIASES` each."""
+    named = {company_id(c): c for c in request.companies}
+    return [
+        CompanyAliases(
+            company=named[company_id(entry.company)],
+            aliases=[a.strip() for a in entry.aliases if a.strip()][:MAX_ALIASES],
+        )
+        for entry in plan.company_aliases
+        if company_id(entry.company) in named
+    ]
+
+
 def google_fallback_query(plan: SearchPlan, request: SearchRequest) -> str:
-    role = plan.role_titles[0] if plan.role_titles else short(request.looking_for, 50)
+    wanted = request.roles[0] if request.roles else request.looking_for
+    role = plan.role_titles[0] if plan.role_titles else short(wanted, 50)
     location = plan.location or request.location
     return f'"{role}" jobs {location}'.strip()
 
@@ -107,7 +155,7 @@ def plan_node(state: PipelineState, llm: BaseChatModel) -> dict:
             "in the search boards panel.",
             "trace": [],
         }
-    system = prompts.plan_prompt(request.boards)
+    system = prompts.plan_prompt(request.boards, companies=request.companies, roles=request.roles)
     plan, trace = call(
         "plan",
         "llm",

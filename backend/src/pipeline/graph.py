@@ -47,7 +47,9 @@ def build_graph(llm: BaseChatModel, rank_llm: BaseChatModel | None = None):
     graph.add_conditional_edges("plan", _next_unless_error("find_jobs"), ["find_jobs", END])
     graph.add_conditional_edges("find_jobs", _next_unless_error("filter"), ["filter", END])
     graph.add_conditional_edges("filter", _rank_unless_done, ["rank_jobs", END])
-    graph.add_edge("rank_jobs", "find_people")
+    graph.add_conditional_edges(
+        "rank_jobs", _next_unless_error("find_people"), ["find_people", END]
+    )
     graph.add_edge("find_people", "compile")
     graph.add_edge("compile", END)
     return graph.compile()

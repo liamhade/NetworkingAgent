@@ -13,7 +13,7 @@ jobs = filter_jobs(greenhouse.list_jobs(ref.slug), "counsel", "San Francisco")
 ```
 """
 
-from .base import Provider
+from .base import Provider, is_not_found
 from .models import AtsJob, Board, BoardRef
 from .registry import PROVIDERS, get_provider, parse_url
 from .search import (
@@ -37,6 +37,7 @@ __all__ = [
     "boards_from_results",
     "filter_jobs",
     "get_provider",
+    "is_not_found",
     "matches_keywords",
     "matches_location",
     "merge_boards",

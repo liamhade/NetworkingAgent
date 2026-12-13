@@ -26,7 +26,7 @@ import requests
 
 from experience import years_required
 
-from .base import Provider, get_json
+from .base import Provider, get_json, is_not_found
 from .models import AtsJob, BoardRef
 
 API_BASE = "https://api.lever.co/v0/postings"
@@ -34,11 +34,6 @@ EU_API_BASE = "https://api.eu.lever.co/v0/postings"
 
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-
-
-def _not_found(exc: Exception) -> bool:
-    response = getattr(exc, "response", None)
-    return getattr(response, "status_code", None) == 404
 
 
 def company_name(slug: str) -> str:
@@ -84,7 +79,7 @@ class Lever(Provider):
         try:
             data = get_json(f"{API_BASE}/{slug}", params)
         except requests.HTTPError as exc:
-            if not _not_found(exc):
+            if not is_not_found(exc):
                 raise
             data = get_json(f"{EU_API_BASE}/{slug}", params)  # still 404: unknown board
             self._eu_boards.add(slug.lower())

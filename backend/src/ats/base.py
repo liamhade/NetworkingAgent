@@ -24,6 +24,12 @@ def get_json(url: str, params: dict[str, str] | None = None) -> Any:
     return r.json()
 
 
+def is_not_found(exc: Exception) -> bool:
+    """True for the 404 a board API answers for a slug nobody has."""
+    response = getattr(exc, "response", None)
+    return getattr(response, "status_code", None) == 404
+
+
 class Provider(ABC):
     """One applicant tracking system.
 

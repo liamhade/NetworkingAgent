@@ -5,11 +5,13 @@ reports progress through `status()`. Source errors are recorded and skipped; a n
 sets `error` when nothing usable is left.
 
 One module per node (`plan`, `find_jobs`, `filter`, `rank`, `people`, `compile`) plus
-`complete` (`complete_jobs`, called by `filter`), `common` and `reading`. Everything is
+`complete` (`complete_jobs`, called by `filter`), `company_jobs` (called by `find_jobs`),
+`collect`, `common` and `reading`. Everything is
 re-exported here, so callers use `steps.<name>`.
 """
 
 import tools  # noqa: F401  (tests patch `steps.tools.read_page`)
+from pipeline.steps.collect import GOOGLE_PER_QUERY, JobSearch, _job_from
 from pipeline.steps.common import (
     call,
     clean_schools,
@@ -36,12 +38,9 @@ from pipeline.steps.complete import PAGE_MAX_CHARS, REQUIREMENTS_CHARS, complete
 from pipeline.steps.filter import filter_jobs, filter_node, user_years
 from pipeline.steps.find_jobs import (
     BUILTIN_PER_QUERY,
-    GOOGLE_PER_QUERY,
     JobRunner,
-    JobSearch,
     _ats_allowance,
     _ats_searches,
-    _job_from,
     _job_searches,
     find_jobs_node,
     google_job_search,

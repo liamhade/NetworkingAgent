@@ -34,6 +34,7 @@ from pipeline.steps.common import (
     structured,
     url_key,
 )
+from pipeline.targets import company_id, either
 from schemas import (
     CompanyResult,
     JobResult,
@@ -161,7 +162,16 @@ def build_summary(state: PipelineState) -> str:
     chosen = state["chosen"]
     roles = f" for {', '.join(plan.role_titles[:2])}" if plan and plan.role_titles else ""
     companies = f"{len(chosen)} {'company' if len(chosen) == 1 else 'companies'}"
+    request = state.get("request")
+    targets = request.companies if request else []
+    if targets:
+        # Any role qualifies when only companies were given, so don't name the planned ones.
+        roles = roles if request and request.roles else ""
+        companies = either([c.name for c in chosen], "and")
     text = f"Ranked {plural(len(ranked), 'job')} at {companies}{roles}, best fit first."
+    missing = [c for c in targets if company_id(c) not in {company_id(x.name) for x in chosen}]
+    if missing:
+        text += f" None are at {either(missing)}."
     if ranked:
         top = ranked[0]
         text += f" Top match: {top.job.title} ({top.score})."

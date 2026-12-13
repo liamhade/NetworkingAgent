@@ -27,6 +27,7 @@ from pipeline.steps.common import (
     status,
     structured,
 )
+from pipeline.targets import Targets, nothing_found, title_matches
 from schemas import TraceStep
 
 log = logging.getLogger(__name__)
@@ -71,12 +72,37 @@ def _employer(job: JobPosting, named: str = "") -> str:
     )
 
 
+def _off_target(job: JobPosting, entry: JobRank, targets: Targets) -> str:
+    """Why a ranked job is outside the search's targets, or ""."""
+    if targets.roles and not entry.matches_role:
+        return "not similar to the target roles"
+    company = job.company.strip() or entry.company.strip()
+    if targets.limit_companies and not targets.companies.match(company):
+        return f"not at a target company ({company or 'unknown employer'})"
+    return ""
+
+
+def _fallback_jobs(jobs: list[JobPosting], targets: Targets) -> list[JobPosting]:
+    """The jobs code alone can tell are on target, for when the ranking call failed."""
+    if targets.limit_companies:
+        jobs = [j for j in jobs if targets.companies.match(j.company)]
+    if targets.roles:
+        jobs = [j for j in jobs if title_matches(j, targets.role_titles)]
+    return jobs
+
+
 def validate_ranking(
-    ranking: JobRanking, jobs: list[JobPosting], max_jobs: int
+    ranking: JobRanking,
+    jobs: list[JobPosting],
+    max_jobs: int,
+    targets: Targets | None = None,
 ) -> tuple[list[RankedJob], dict[str, list[str]], list[str]]:
     """Keep only job ids that exist, once each, best score first (the ranker's order breaks
     ties), at most `max_jobs`. Returns the ranked jobs, people keywords by company name key
-    and what was dropped. No cap per company."""
+    and what was dropped. No cap per company.
+
+    With `targets`, jobs the ranker says are not similar to the target roles and jobs at other
+    companies are dropped first, so they never take a place from one that fits."""
     by_id = {j.id: j for j in jobs}
     picked: dict[str, tuple[int, int, JobRank]] = {}
     dropped: list[str] = []
@@ -86,13 +112,18 @@ def validate_ranking(
             dropped.append(f"{job_id}: not a gathered job")
         elif job_id in picked:
             dropped.append(f"{job_id}: duplicate")
+        elif targets and (reason := _off_target(by_id[job_id], entry, targets)):
+            dropped.append(f"{job_id}: {reason}")
         else:
             picked[job_id] = (scored(entry.score), position, entry)
     order = sorted(picked.values(), key=lambda item: (-item[0], item[1]))
     ranked: list[RankedJob] = []
     for score, _, entry in order[:max_jobs]:
         job = by_id[entry.id.strip()]
-        updates = {"company": _employer(job, entry.company)}
+        company = _employer(job, entry.company)
+        if targets and targets.limit_companies:
+            company = targets.companies.match(company) or company  # the user's spelling
+        updates = {"company": company}
         years = entry.years_required.strip()
         if years:
             updates["years_required"] = years
@@ -156,10 +187,11 @@ def build_chosen(
 
 
 def rank_jobs_node(state: PipelineState, llm: BaseChatModel) -> dict:
-    jobs, plan = state["postings"], state["plan"]
+    jobs, plan, request = state["postings"], state["plan"], state["request"]
+    targets = Targets.of(request, plan)
     status(f"Ranking {plural(len(jobs), 'job')}")
     parts = [
-        format_profile(state["request"]),
+        format_profile(request),
         f"<plan>\nRoles: {', '.join(plan.role_titles)}\nSeniority: {plan.seniority}\n"
         f"Industries: {', '.join(plan.industries)}\nLocation: {plan.location}\n</plan>",
         "<jobs>\n" + "\n".join(job_card(j) for j in jobs) + "\n</jobs>",
@@ -169,20 +201,37 @@ def rank_jobs_node(state: PipelineState, llm: BaseChatModel) -> dict:
         "llm",
         {"jobs": len(jobs), "model": config.RANK_MODEL},
         lambda: structured(
-            llm, JobRanking, prompts.rank_jobs_prompt(), "\n\n".join(parts), "rank_jobs"
+            llm,
+            JobRanking,
+            prompts.rank_jobs_prompt(companies=targets.limit_companies, roles=bool(targets.roles)),
+            "\n\n".join(parts),
+            "rank_jobs",
         ),
     )
     steps = [trace]
     ranked: list[RankedJob] = []
     keywords: dict[str, list[str]] = {}
     if ranking is not None:
-        ranked, keywords, dropped = validate_ranking(ranking, jobs, config.MAX_JOBS)
+        ranked, keywords, dropped = validate_ranking(ranking, jobs, config.MAX_JOBS, targets)
         trace.count = len(ranking.jobs)
         steps.append(
             TraceStep(
                 step="rank_jobs", source="validate", args={"dropped": dropped}, count=len(ranked)
             )
         )
+    if not ranked and targets:
+        # Never fall back to jobs outside what the user asked for.
+        fallback = _fallback_jobs(jobs, targets) if ranking is None else []
+        if not fallback:
+            reason = " The ranking step failed, so only exact titles could be matched."
+            failed = ranking is None and bool(targets.roles)
+            return {
+                "ranked": [],
+                "chosen": [],
+                "error": nothing_found(request) + (reason if failed else ""),
+                "trace": steps,
+            }
+        jobs = fallback
     if not ranked:
         ranked = default_ranking(jobs, config.MAX_JOBS)
         steps.append(

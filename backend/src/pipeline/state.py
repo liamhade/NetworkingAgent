@@ -6,9 +6,10 @@ put limits in descriptions, not JSON-schema constraints, so they work with
 """
 
 import operator
+from collections.abc import Callable
 from typing import Annotated, Literal, TypedDict
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from builtin_nyc.models import ExperienceLevel, JobCategory, RemotePreference
 from conservation_jobboard.models import Category, Location
@@ -69,7 +70,27 @@ class AtsJobQuery(BaseModel):
     location: str = Field(description='A city, e.g. "New York", "remote", or "" for anywhere.')
 
 
+class CompanyAliases(BaseModel):
+    company: str = Field(description="A target company, copied exactly from the profile.")
+    aliases: list[str] = Field(
+        description='0-2 other names the same employer posts jobs under, e.g. "Alphabet" for '
+        '"Google"; [] if there are none or you are not sure.'
+    )
+
+
+def _always_answered(*names: str) -> Callable[[dict], None]:
+    """Fields with a default (so older answers still load) that the LLM must always give."""
+
+    def add(schema: dict) -> None:
+        required = schema.setdefault("required", [])
+        required += [n for n in names if n not in required]
+
+    return add
+
+
 class SearchPlan(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_always_answered("company_aliases"))
+
     role_titles: list[str] = Field(description="2-3 target role titles.")
     seniority: str = Field(description='e.g. "entry level", "mid level", "senior".')
     industries: list[str] = Field(description="1-4 industries that fit.")
@@ -94,6 +115,10 @@ class SearchPlan(BaseModel):
         )
     )
     google_queries: list[str] = Field(description="0-2 Google job-search queries.")
+    company_aliases: list[CompanyAliases] = Field(
+        default=[],
+        description="One entry per target company in the profile; [] when it names none.",
+    )
 
 
 # --------------------------------------------------------------- gathered data (code)
@@ -169,6 +194,8 @@ class Person(BaseModel):
 
 
 class JobRank(BaseModel):
+    model_config = ConfigDict(json_schema_extra=_always_answered("matches_role"))
+
     id: str = Field(description='Job id from the cards, e.g. "j3".')
     score: int = Field(description="Fit with the user's profile, 0-100.")
     reason: str = Field(description="One short sentence (at most 15 words) on the score.")
@@ -182,6 +209,11 @@ class JobRank(BaseModel):
     company: str = Field(
         description="Employer name, copied from the card; when the card has no company, the "
         'employer named in its title, site or URL, else "".'
+    )
+    matches_role: bool = Field(
+        default=True,
+        description="True if the job is similar to one of the target roles, judged by the "
+        "work, not the exact title. True when there are no target roles.",
     )
 
 

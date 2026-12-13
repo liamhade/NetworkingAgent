@@ -5,6 +5,7 @@
 - `usajobs_jobs`: federal jobs from the official USAJOBS API (`usajobs`).
 - `ats_boards` / `ats_jobs`: companies' ATS boards (Greenhouse, Lever, ...) found through Google,
   and their matching postings from the board's public API (`ats`).
+- `ats_company_jobs`: every posting of one company's ATS board, looked up by name.
 - `google_search`: Google search through real Chrome (`google_serp`), one shared worker.
 - `linkedin_people`: LinkedIn profiles at a company, found through Google (`linkedin`).
 - `read_page`: any web page as Markdown (`read_page`).
@@ -438,20 +439,47 @@ def ats_jobs(
     (`job_ids`) first, then those matching `keywords` and `location`."""
     p = ats.get_provider(provider)
     jobs = ats.filter_jobs(p.list_jobs(board), keywords, location, job_ids or [], n)
-    return [
-        {
-            "title": j.title,
-            "url": j.url,
-            "company": j.company,
-            "company_url": p.board_url(j.board),
-            "location": j.location,
-            "summary": " · ".join(
-                [p.label, *j.departments[:2], *([f"posted {j.posted}"] if j.posted else [])]
-            ),
-            **({"years_required": j.years_required} if j.years_required else {}),
-        }
-        for j in jobs
-    ]
+    return [_ats_card(p, j) for j in jobs]
+
+
+def _ats_card(provider: ats.Provider, j: ats.AtsJob) -> dict[str, Any]:
+    return {
+        "title": j.title,
+        "url": j.url,
+        "company": j.company,
+        "company_url": provider.board_url(j.board),
+        "location": j.location,
+        "summary": " · ".join(
+            [provider.label, *j.departments[:2], *([f"posted {j.posted}"] if j.posted else [])]
+        ),
+        **({"years_required": j.years_required} if j.years_required else {}),
+    }
+
+
+def ats_company_jobs(
+    provider: str, slugs: list[str], is_company: Callable[[str], bool]
+) -> list[dict[str, Any]]:
+    """Every open posting of one company's board on ATS `provider`, from its public API.
+
+    `slugs` are guesses at the board's slug, tried in order until one has postings whose
+    company `is_company` accepts (another employer can own a slug). A slug without a board is
+    not an error; any other failure is raised if no later slug works.
+    """
+    p = ats.get_provider(provider)
+    failure: Exception | None = None
+    for slug in slugs:
+        try:
+            jobs = p.list_jobs(slug)
+        except Exception as exc:  # noqa: BLE001
+            if not ats.is_not_found(exc):
+                failure = exc
+            continue
+        own = [j for j in jobs if is_company(j.company)]
+        if own:
+            return [_ats_card(p, j) | {"posted_at": j.posted} for j in own]
+    if failure is not None:
+        raise failure
+    return []
 
 
 # ------------------------------------------------------------------------ read_page
