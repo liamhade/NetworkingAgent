@@ -28,6 +28,10 @@ export interface SearchRequest {
   looking_for: string
   /** Schools attended, most relevant first; used to find people with the same school. */
   education?: string[]
+  /** Only return jobs at these companies; empty or absent for any company. */
+  companies?: string[]
+  /** Only return jobs similar to these role names or descriptions; empty for any role. */
+  roles?: string[]
   /** Boards to search; leave out for the server's defaults (older searches have none). */
   boards?: BoardsConfig
 }

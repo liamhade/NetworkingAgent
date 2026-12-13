@@ -149,6 +149,22 @@ describe('search configurations panel', () => {
     )
   })
 
+  it('shows and loads companies and roles, and clears them for a configuration without', async () => {
+    m.listSearchConfigs.mockResolvedValue([
+      config('a', 'Targeted', { companies: ['Ramp', 'Acme, Inc.'], roles: ['Data Analyst'] }),
+      config('b', 'Older'), // Saved before the fields existed.
+    ])
+    const user = userEvent.setup()
+    render(<App />)
+    expect(await screen.findByText('Companies: Ramp; Acme, Inc.')).toBeInTheDocument()
+    expect(screen.getByText('Roles: Data Analyst')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Load Targeted' }))
+    expect(screen.getByRole('button', { name: 'Remove Acme, Inc.' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove Data Analyst' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Load Older' }))
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+  })
+
   it('overwrites a configuration with the current form', async () => {
     m.listSearchConfigs.mockResolvedValue([config('a', 'Fintech')])
     m.updateSearchConfig.mockResolvedValue(config('a', 'Fintech', { background: 'Edited' }))

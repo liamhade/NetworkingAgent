@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import {
   deleteSavedResume,
   getSavedResume,
@@ -10,10 +11,21 @@ import {
 import { Icon } from '@/components/icon'
 import { SavedResumeChip } from '@/components/saved-resume'
 import { SearchBoards } from '@/components/search-boards'
+import { TokenInput } from '@/components/token-input'
 import { anyBoardOn } from '@/utils/boards'
 import { formatSchools, parseSchools } from '@/utils/schools'
 import { PageHeader } from '@/components/page-header'
 import { cx } from '@/utils/cx'
+import {
+  describeTargets,
+  MAX_COMPANIES,
+  MAX_COMPANY_LENGTH,
+  MAX_ROLE_LENGTH,
+  MAX_ROLES,
+  splitCompanies,
+  splitRoles,
+  takeCompanies,
+} from '@/utils/targets'
 
 const MAX_RESUME_BYTES = 10 * 1024 * 1024
 
@@ -121,10 +133,17 @@ export function Hero({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, shownBoards])
 
+  const latest = useRef(current)
+  useLayoutEffect(() => {
+    latest.current = current
+  })
+
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!canSubmit) return
-    onSubmit(current)
+    // Leaving a field keeps what was typed in it (a company without Enter), so leave it now.
+    flushSync(() => (document.activeElement as HTMLElement | null)?.blur())
+    onSubmit(latest.current)
   }
 
   return (
@@ -228,6 +247,36 @@ export function Hero({
             )}
           </Field>
 
+          <TokenInput
+            label="Companies"
+            noun="company"
+            plural="companies"
+            hint="Press Enter or type a comma after each name. Turning on more search boards below finds more of their jobs."
+            placeholder="Ramp, Datadog"
+            value={form.companies ?? []}
+            onChange={(companies) => setForm((existing) => ({ ...existing, companies }))}
+            max={MAX_COMPANIES}
+            maxLength={MAX_COMPANY_LENGTH}
+            split={splitCompanies}
+            take={takeCompanies}
+          />
+          <TokenInput
+            label="Roles"
+            noun="role"
+            plural="roles"
+            hint="A job title or a whole job description. Press Enter after each one."
+            placeholder="Data Analyst"
+            value={form.roles ?? []}
+            onChange={(roles) => setForm((existing) => ({ ...existing, roles }))}
+            max={MAX_ROLES}
+            maxLength={MAX_ROLE_LENGTH}
+            split={splitRoles}
+            multiline
+          />
+          <p className="note" aria-live="polite">
+            {describeTargets(form.companies, form.roles)}
+          </p>
+
           <SearchBoards
             value={form.boards}
             onChange={(boards) => setForm((existing) => ({ ...existing, boards }))}
@@ -235,7 +284,14 @@ export function Hero({
           />
 
           <div className="submit">
-            <button className="btn pri" type="submit" disabled={!canSubmit}>
+            {/* Keep the focus on mouse down: leaving a field can add a chip, which would move
+                this button from under the pointer before the click lands. */}
+            <button
+              className="btn pri"
+              type="submit"
+              disabled={!canSubmit}
+              onMouseDown={(event) => event.preventDefault()}
+            >
               <Icon name="search" />
               Find opportunities
             </button>

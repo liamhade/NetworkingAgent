@@ -202,6 +202,7 @@ function ConfigRow({
   onDelete: () => void
 }) {
   const goal = config.params.looking_for.trim()
+  const { companies, roles } = config.params
   return (
     <>
       <div className="nm">
@@ -209,6 +210,8 @@ function ConfigRow({
         {active && <small>Loaded</small>}
       </div>
       <div className="d">{goal || 'No description saved. Load to fill the form.'}</div>
+      {!!companies?.length && <div className="d">Companies: {companies.join('; ')}</div>}
+      {!!roles?.length && <div className="d">Roles: {roles.join('; ')}</div>}
       {confirming ? (
         <div className="confirm">
           Delete this configuration?

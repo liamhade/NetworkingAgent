@@ -121,3 +121,52 @@ describe('Hero schools', () => {
     )
   })
 })
+
+describe('Hero companies and roles', () => {
+  const companies = () => screen.getByRole('textbox', { name: /companies/i })
+  const roles = () => screen.getByRole('textbox', { name: /roles/i })
+  const submit = () => screen.getByRole('button', { name: /find opportunities/i })
+
+  it('sends them, including text that was never turned into a chip', async () => {
+    const onSubmit = vi.fn()
+    const user = userEvent.setup()
+    render(<Hero initial={filled} onSubmit={onSubmit} />)
+    await screen.findByText('2 of 3 boards on')
+    await user.type(roles(), 'Data Analyst')
+    await user.type(companies(), 'Ramp{Enter}Datadog')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await user.click(submit())
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ companies: ['Ramp', 'Datadog'], roles: ['Data Analyst'] }),
+    )
+  })
+
+  it('says what the current combination returns', async () => {
+    const user = userEvent.setup()
+    render(<Hero initial={filled} onSubmit={vi.fn()} />)
+    expect(await screen.findByText(/any company and role that fits/)).toBeInTheDocument()
+    await user.type(companies(), 'Ramp{Enter}')
+    expect(screen.getByText('Returns only open positions at Ramp, in any role.')).toBeInTheDocument()
+    await user.type(roles(), 'Data Analyst{Enter}')
+    expect(
+      screen.getByText('Returns only positions at Ramp that are similar to “Data Analyst”.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the ones of a reopened search and reports changes for the draft', async () => {
+    const onChange = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <Hero
+        initial={{ ...filled, companies: ['Ramp'], roles: ['Data Analyst'] }}
+        onSubmit={vi.fn()}
+        onChange={onChange}
+      />,
+    )
+    await user.click(await screen.findByRole('button', { name: 'Remove Ramp' }))
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ companies: [], roles: ['Data Analyst'] }),
+    )
+  })
+})
