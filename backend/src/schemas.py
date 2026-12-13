@@ -1,9 +1,9 @@
 """Request, response and result models shared by the agent and the server."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
 import config
@@ -20,6 +20,42 @@ ENTITY_KEY_DESCRIPTION = (
 )
 
 
+MAX_COMPANIES = 10
+MAX_ROLES = 5
+
+
+def clean_targets(value: Any) -> Any:
+    """Target companies or roles as sent: each trimmed, blanks and case-insensitive repeats
+    removed, so the limits count what is left. Anything that isn't a list of strings is
+    passed on for pydantic to reject; None is no targets."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return value
+    kept: list[Any] = []
+    seen: set[str] = set()
+    for item in value:
+        if isinstance(item, str):
+            item = item.strip()
+            if not item or item.casefold() in seen:
+                continue
+            seen.add(item.casefold())
+        kept.append(item)
+    return kept
+
+
+TargetCompanies = Annotated[
+    list[Annotated[str, Field(max_length=200)]],
+    BeforeValidator(clean_targets),
+    Field(max_length=MAX_COMPANIES),
+]
+TargetRoles = Annotated[
+    list[Annotated[str, Field(max_length=2_000)]],
+    BeforeValidator(clean_targets),
+    Field(max_length=MAX_ROLES),
+]
+
+
 class SearchRequest(BaseModel):
     """What the user typed on the hero page."""
 
@@ -31,6 +67,15 @@ class SearchRequest(BaseModel):
         max_length=5,
         description='Schools the user attended, most relevant first (e.g. "Cornell University"). '
         "Used to find people at the target companies with the same school; may be empty.",
+    )
+    companies: TargetCompanies = Field(
+        default_factory=list,
+        description="Only return jobs at these companies; empty for any company.",
+    )
+    roles: TargetRoles = Field(
+        default_factory=list,
+        description="Only return jobs similar to these role names or descriptions; empty for "
+        "any role.",
     )
     boards: BoardsConfig = Field(
         default_factory=default_config,

@@ -1,8 +1,9 @@
 """The user's current search parameters, so the search page can be restored.
 
 Layout: `<DATABASE_DIR>/users/<user_id>/search_params.json`, one object shaped exactly like
-`SearchRequest` (background, location, looking_for, boards). Saved when a search is submitted
-and (debounced) while the user edits. Named configurations will reuse this shape.
+`SearchRequest` (background, location, looking_for, companies, roles, boards). Saved when a
+search is submitted and (debounced) while the user edits. Named configurations reuse this
+shape.
 
 Unlike a search, a draft may be incomplete (empty background / looking_for), so it is
 stored as `SearchParams`; `boards` is normalized server-side like in `SearchRequest`.
@@ -14,7 +15,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, field_validator
 
 from boards import BoardsConfig, default_config, normalize
-from schemas import SearchRequest
+from schemas import SearchRequest, TargetCompanies, TargetRoles
 from userdata import accounts, storage
 
 _lock = threading.Lock()
@@ -27,6 +28,8 @@ class SearchParams(BaseModel):
     location: str = Field(default="", max_length=200)
     looking_for: str = Field(default="", max_length=5_000)
     education: list[str] = Field(default_factory=list, max_length=5)
+    companies: TargetCompanies = Field(default_factory=list)
+    roles: TargetRoles = Field(default_factory=list)
     boards: BoardsConfig = Field(default_factory=default_config)
 
     @field_validator("boards", mode="before")
