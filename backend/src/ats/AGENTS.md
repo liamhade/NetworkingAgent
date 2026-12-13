@@ -17,6 +17,12 @@ Flow per planned query and provider:
 3. `pipeline.steps._ats_searches` reads at most `config.ATS_MAX_BOARDS` boards per search
    (deduplicated across queries). Each board search and board read is its own trace step
    (`ats_boards`, `ats_jobs`); a failing one is recorded and skipped.
+
+When the user named companies, `tools.ats_company_jobs` skips Google and the steps above: it tries
+slugs guessed from the name (`pipeline.targets.slugs`) on `Provider.list_jobs`, treats a 404 as "no
+such board" (`is_not_found`), and accepts a board only if its postings' company matches. Ashby and
+Lever name the company after the slug, so an unrelated company owning the slug can't be told apart.
+
 Workable's widget API returns the real company name (`name`) and all postings in one request
 (no pagination, no descriptions: 6 postings = 4 KB); `list_jobs` uses it instead of the slug.
 Posting ids are the uppercase shortcodes (`parse_url` upper-cases breadcrumb ids to match);

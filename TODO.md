@@ -24,6 +24,8 @@
 ## Done
 
 
+- [x] (**company and role search filters**) Optional Companies and Roles fields on the search form. Companies only returns open positions at those companies, roles only returns similar positions at any company, and both returns similar positions at those companies.
+
 - [x] (**redirects to related entities from entity cards**) If a person is connected to a job, those jobs should be listed beneath their card. If a job also has a list of people to connect with, then those should be selectable beneath the job card. And if a company has jobs or people connected to, those should be selectable beneath the company card.
 
 - [x] Search for people that have similar background as the user (e.g. just education for now), as well as the current company search. If there aren't enough people, relax the search criteria and try again.

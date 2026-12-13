@@ -18,10 +18,30 @@ and tradeoffs: `docs/langgraph-pipeline/plan.md` (its node list predates the job
 State keys (`state.py`, `PipelineState`): `request`, `plan`, `jobs`, `listed_companies`,
 `postings`, `ranked`, `chosen`, `people`, `results`, `error`, `trace`.
 
+## Target companies and roles
+
+`request.companies` and `request.roles` limit a search (design: `docs/company-role-search-filter/plan.md`).
+The LLM judges role similarity; code enforces both limits. With both empty, prompts and flow are
+the ordinary ones.
+
+- `targets.py` (pure functions): `Targets.of(request, plan)`, `CompanyMatcher` (names equal after
+  normalising, never "contains"; also by posting URL), `slugs`, `title_overlap` / `title_matches`,
+  `nothing_found`.
+- `plan`: prompt rules are appended only when a target is set. Roles raise the query limits and
+  clear experience filters. With companies the plan's searches are dropped; it only adds aliases.
+- `find_jobs`: with companies, `steps/company_jobs.py` searches each company by name (ATS boards
+  directly, keyword boards, then Google for companies without a job). Other employers are dropped
+  **before** a job counts against the board's `max_jobs`, which is shared between companies.
+- `filter`: experience only orders jobs when a target is set, and so does location with companies.
+  Trace gains `other_company` (the gate again, once postings are read).
+- `rank_jobs`: drops `matches_role: false` and jobs at other companies before the `MAX_JOBS` cut.
+  It never falls back to off-target jobs: nothing left sets `error`, which ends the graph.
+
 ## Layout
 
 - `graph.py`: builds the graph; `run_search()` yields the status/result/error event stream
 - `steps/`: one module per node (`plan`, `find_jobs`, `filter`, `rank`, `people`, `compile`), `common` (shared helpers) and `reading` (parallel page reads); `steps/__init__.py` re-exports everything as `steps.<name>`
+- `steps/collect.py`: `JobCollector`, the jobs found within each board's budget, shared by `find_jobs` and `company_jobs`
 - `steps/complete.py`: `complete_jobs(jobs, max_reads)` turns `Job`s into `JobPosting`s (full text, `text_source`); called by `filter`
 - `backend/src/postings/` (the postings service): `reader_for(url)` picks the reader for a posting URL: Greenhouse, Lever and Ashby per-posting APIs (`text_source=api`), BuiltInNYC and Workable page parsers (`parser`), else the generic `read_page` (`page`); a failed or timed-out read keeps the card text (`none`). `READ_BUDGET_S` bounds the batch of posting reads (`READ_HOST_CONCURRENCY` per site, one retry on 429)
 - `state.py`: typed graph state and the structured-output models of the LLM steps
