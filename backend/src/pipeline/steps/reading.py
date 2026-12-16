@@ -80,7 +80,8 @@ requirements", "Skills you'll need to bring", ...): wordings seen on Greenhouse,
 and company pages."""
 _SOFT = re.compile(
     _HEADING + rf"(?:what you bring|what we{_APOS}re looking for|what we value|who you are|"
-    r"about you|you have)\b",
+    rf"about you|you have|we{_APOS}d love to hear from you|you(?: might| will|{_APOS}ll) thrive|"
+    r"the ideal candidate|ideal candidates?)\b",
     re.IGNORECASE | re.MULTILINE,
 )
 """A softer heading, used only when there is no hard one: postings such as Stripe's open with
@@ -92,4 +93,29 @@ def posting_excerpt(text: str, limit: int) -> str:
     has a recognizable one (that is where experience and must-haves are listed). The card
     already carries the title and company, so the posting's opening pitch is left out."""
     match = _MUST.search(text) or _SOFT.search(text)
-    return short(text[match.start() :] if match else text, limit)
+    if match:
+        return short(text[match.start() :], limit)
+    return short(text[_years_block(text) :], limit)
+
+
+_YEARS_LINE = re.compile(
+    r"^.*\b\d{1,2}\s*\+?\s*(?:(?:-|–|to)\s*\d{1,2}\s*\+?\s*)?(?:years?|yrs?)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+_BULLET = re.compile(r"^\s*(?:[*\-•]|\d+[.)])\s")
+
+
+def _years_block(text: str) -> int:
+    """Where the list holding the posting's first "N years" line starts (0 if there is none),
+    for postings whose requirements heading has a wording `_MUST` and `_SOFT` don't know."""
+    match = _YEARS_LINE.search(text)
+    if not match:
+        return 0
+    start = match.start()
+    while start > 0:
+        previous = text.rfind("\n", 0, start - 1) + 1
+        line = text[previous : start - 1]
+        if line.strip() and not _BULLET.match(line):
+            return previous if len(line.strip()) < 80 else start  # Keep a short heading.
+        start = previous
+    return 0

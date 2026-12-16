@@ -24,6 +24,8 @@ def test_posting_excerpt_jumps_to_requirements() -> None:
         "### Your expertise",
         "What We Value",
         "- Basic Qualifications",
+        "#### We'd love to hear from you if you have:",
+        "# You Might Thrive in This Role If You",
     ],
 )
 def test_posting_excerpt_finds_real_headings(heading: str) -> None:
@@ -37,6 +39,13 @@ def test_posting_excerpt_prefers_hard_requirements() -> None:
     text = "Pitch. " * 50 + "\n## Who you are\n" + "You love customers. " * 60
     text += "\n**Minimum requirements**\n- 7+ years in solutions engineering\n"
     assert "7+ years" in steps.posting_excerpt(text, 300)
+
+
+def test_posting_excerpt_falls_back_to_the_years_list() -> None:
+    text = "Pitch. " * 100 + "\n#### Unusual heading\n- Ship things\n- 8+ years of sales\n"
+    excerpt = steps.posting_excerpt(text, 200)
+    assert excerpt.startswith("#### Unusual heading")
+    assert "8+ years of sales" in excerpt
 
 
 def test_posting_excerpt_keeps_the_start_without_a_heading() -> None:
