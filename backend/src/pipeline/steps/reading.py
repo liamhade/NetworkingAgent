@@ -68,7 +68,9 @@ def read_pages(
 
 
 _APOS = "(?:'|’|�)?"
-_HEADING = r"^[#*>\-\s]*"
+_HEADING = r"(?:^[#*>\-\s]*|(?<=\s)(?:#{1,6}\s*|\*\*\s*))"
+"""A heading's start: a line's start, or a markdown marker inside a line (some pages come
+through with their headings run into the text: "... hear from you! ## Minimum Requirements")."""
 _MUST = re.compile(
     _HEADING + r"(?:(?:minimum|basic|core|required|key)\s+)?(?:requirements|qualifications|"
     rf"what you{_APOS}ll need|what you need|what you should have|what we require|must haves?|"

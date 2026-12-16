@@ -41,6 +41,13 @@ def test_posting_excerpt_prefers_hard_requirements() -> None:
     assert "7+ years" in steps.posting_excerpt(text, 300)
 
 
+def test_posting_excerpt_finds_headings_inside_a_line() -> None:
+    text = "Pitch. " * 100 + "We want you! ## Minimum Requirements * 3-6 years of sales"
+    assert "3-6 years of sales" in steps.posting_excerpt(text, 200)
+    prose = "Pitch. " * 100 + "Here you have time to learn. 4+ years of Go."
+    assert not steps.posting_excerpt(prose, 100).startswith("you have")
+
+
 def test_posting_excerpt_falls_back_to_the_years_list() -> None:
     text = "Pitch. " * 100 + "\n#### Unusual heading\n- Ship things\n- 8+ years of sales\n"
     excerpt = steps.posting_excerpt(text, 200)
