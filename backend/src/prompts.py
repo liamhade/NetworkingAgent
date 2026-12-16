@@ -113,7 +113,8 @@ degrees, clearances, licenses, skills or locations the user lacks.
 - Only return ids that appear on the cards. Do not invent jobs.
 - company: copy it from the card; when the card has none (a Google result), the employer \
 named in its title, site or URL.
-- years_required: the least experience the posting asks for (e.g. "3+ years"), or "" if it \
+- years_required: the overall experience the posting requires (e.g. "8+ years" for "8+ \
+years, including 4+ years managing teams"; ignore preferred or bonus years), or "" if it \
 does not say.
 - reason: one short sentence on the score, at most 15 words. Every job returned has one.
 - alignment: written ONLY for the {max_jobs} jobs you score highest; "" for every other \

@@ -4,8 +4,11 @@
 the text says nothing about it), which the ranking step reads next to each job so it can
 score jobs that need far more experience than the user has as weak fits.
 
-When a posting names several numbers ("2+ years of Python, 5+ years overall") the smallest
-minimum is kept, so a job is never made to look more senior than its text supports.
+When a posting names several numbers ("5+ years overall, 2+ years of Python"; "8+ years,
+including 4+ years managing teams") the largest required minimum is kept: the smaller ones
+are parts of it, and keeping them made senior jobs look junior. Numbers the posting only
+prefers (under a "Preferred" / "Bonus" / "Nice to have" heading, or after "preferred" on the
+same line) are left out.
 """
 
 import re
@@ -44,12 +47,45 @@ def _number(text: str) -> int:
     return int(text) if text.isdigit() else _WORDS[text.lower()]
 
 
+_PREFERRED = re.compile(
+    r"\b(?:preferred|bonus|nice[- ]to[- ]haves?|pluses|ideally|desired)\b", re.IGNORECASE
+)
+_HEADING_LINE = re.compile(r"^(?!.*\d)\s*(?:#+\s*\S.*|\*\*[^*]+\*\*:?|[^\s*\-•][^.!?]{0,70}:)\s*$")
+"""A short line that heads a section: "## Nice to have", "**Bonus points**", "Preferred:"."""
+
+
+def _required_lines(text: str) -> list[str]:
+    """The lines of `text` that state requirements, each with any preferred-only part cut off."""
+    lines: list[str] = []
+    preferred = False
+    for line in text.splitlines():
+        if _HEADING_LINE.match(line):
+            preferred = bool(_PREFERRED.search(line))
+            continue
+        if preferred:
+            continue
+        inline = _PREFERRED.search(line)
+        lines.append(line[: inline.start()] if inline else line)
+    return lines
+
+
 def years_required(*texts: str | None) -> str:
-    """The least experience the texts ask for, as "N+ years" / "N-M years", or ""."""
-    text = " ".join(t for t in texts if t)
-    if not text:
+    """The experience the texts require, as "N+ years" / "N-M years", or "": the largest
+    required minimum (see the module docstring)."""
+    found: list[tuple[int, int | None]] = []
+    for line in _required_lines("\n".join(t for t in texts if t)):
+        found.extend(_years_in(line))
+    if not found:
         return ""
-    found: list[tuple[int, int | None]] = []  # (minimum, maximum or None)
+    low, high = max(found, key=lambda item: (item[0], item[1] is None))
+    if high is not None:
+        return f"{low}-{high} years"
+    return f"{low}+ year" if low == 1 else f"{low}+ years"
+
+
+def _years_in(text: str) -> list[tuple[int, int | None]]:
+    """Every (minimum, maximum or None) of experience stated in `text`."""
+    found: list[tuple[int, int | None]] = []
     for match in _RANGE.finditer(text):
         low, high = _number(match.group(1)), _number(match.group(2))
         if low < high <= _MAX_YEARS:
@@ -62,9 +98,4 @@ def years_required(*texts: str | None) -> str:
             years = _number(match.group(1))
             if years <= _MAX_YEARS:
                 found.append((years, None))
-    if not found:
-        return ""
-    low, high = min(found, key=lambda item: (item[0], item[1] is not None))
-    if high is not None:
-        return f"{low}-{high} years"
-    return f"{low}+ year" if low == 1 else f"{low}+ years"
+    return found

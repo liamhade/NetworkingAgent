@@ -110,11 +110,16 @@ class Lever(Provider):
         )
 
 
+_LIST_ITEM = re.compile(r"<li[^>]*>|<br\s*/?>", re.IGNORECASE)
+"""Tags that start a new line in a Lever list, so each bullet is read on its own."""
+
+
 def _description(raw: dict[str, Any]) -> list[str]:
     """The posting's plain-text description, its lists (requirements, ...) and closing text."""
     lists = raw.get("lists") if isinstance(raw.get("lists"), list) else []
     items = [
-        re.sub(r"<[^>]+>", " ", item.get("content") or "")
+        f"{item.get('text') or ''}:\n"
+        + re.sub(r"<[^>]+>", " ", _LIST_ITEM.sub("\n", item["content"]))
         for item in lists
         if isinstance(item, dict) and isinstance(item.get("content"), str)
     ]
