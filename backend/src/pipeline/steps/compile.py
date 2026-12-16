@@ -35,6 +35,7 @@ from pipeline.steps.common import (
     url_key,
 )
 from pipeline.targets import company_id, either
+from requirements import requirement_chips
 from schemas import (
     CompanyResult,
     JobResult,
@@ -88,7 +89,8 @@ def research_data(state: PipelineState) -> list[dict[str, Any]]:
 
 def job_result(item: RankedJob) -> JobResult:
     """The result for a ranked job: rank, score, reason, years and alignment are the
-    ranker's; a job it wrote no alignment for shows its reason."""
+    ranker's; a job it wrote no alignment for shows its reason. Requirement chips come from
+    the posting's text (`requirements.requirement_chips`)."""
     job = item.job
     return JobResult(
         title=job.title,
@@ -99,6 +101,7 @@ def job_result(item: RankedJob) -> JobResult:
         score=item.score,
         rank=item.rank,
         years_required=item.years_required or None,
+        requirements=requirement_chips(job.description or job.requirements),
         reason=item.reason or None,
     )
 

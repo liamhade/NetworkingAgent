@@ -54,7 +54,7 @@ _HEADING_LINE = re.compile(r"^(?!.*\d)\s*(?:#+\s*\S.*|\*\*[^*]+\*\*:?|[^\s*\-•
 """A short line that heads a section: "## Nice to have", "**Bonus points**", "Preferred:"."""
 
 
-def _required_lines(text: str) -> list[str]:
+def required_lines(text: str) -> list[str]:
     """The lines of `text` that state requirements, each with any preferred-only part cut off."""
     lines: list[str] = []
     preferred = False
@@ -73,7 +73,7 @@ def years_required(*texts: str | None) -> str:
     """The experience the texts require, as "N+ years" / "N-M years", or "": the largest
     required minimum (see the module docstring)."""
     found: list[tuple[int, int | None]] = []
-    for line in _required_lines("\n".join(t for t in texts if t)):
+    for line in required_lines("\n".join(t for t in texts if t)):
         found.extend(_years_in(line))
     if not found:
         return ""

@@ -133,6 +133,11 @@ class JobResult(BaseModel):
     years_required: SkipJsonSchema[str | None] = Field(
         default=None, description='Experience the posting asks for ("3+ years"). Set by the server.'
     )
+    requirements: SkipJsonSchema[list[str]] = Field(
+        default_factory=list,
+        description='At most two other hard requirements ("Bachelor\'s or equiv.", "TS/SCI '
+        'clearance"), for the job card. Set by the server.',
+    )
     reason: SkipJsonSchema[str | None] = Field(
         default=None,
         description="The ranker's one-sentence reason for the score. Set by the server.",

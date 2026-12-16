@@ -17,6 +17,7 @@ import pytest
 from experience import years_required
 from pipeline import steps
 from pipeline.state import JobPosting
+from requirements import requirement_chips
 
 _POSTINGS = json.loads(
     (Path(__file__).parent / "fixtures" / "requirement_postings.json").read_text(encoding="utf-8")
@@ -49,3 +50,20 @@ def test_required_years_reach_the_ranking_card(posting: dict) -> None:
     )
     card = json.loads(steps.job_card(job))
     assert _YEARS.search(card["requirements"]), card["requirements"]
+
+
+_CHIPS = {
+    "Associate Commercial Counsel": ["JD"],
+    "Senior Data Scientist, People Analytics & Research": ["Master's"],
+    "Intellectual Property Counsel": ["JD"],
+    "Web Application Developer - Defense": ["Bachelor's or equiv."],
+    "Staff Research Scientist - Foundation & World Models": ["PhD or equiv."],
+    "Quality Engineer": ["Bachelor's"],
+}
+"""Hand-checked chips; every other posting in the set should get none (a degree only under
+"Nice to haves", "JD not required", "eligible to obtain a clearance", ...)."""
+
+
+@pytest.mark.parametrize("posting", _POSTINGS, ids=_ids(_POSTINGS))
+def test_requirement_chips_on_real_postings(posting: dict) -> None:
+    assert requirement_chips(posting["description"]) == _CHIPS.get(posting["title"], [])
