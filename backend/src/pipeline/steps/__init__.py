@@ -76,7 +76,8 @@ from pipeline.steps.rank import (
     validate_ranking,
 )
 from pipeline.steps.reading import (
-    _REQUIREMENTS,
+    _MUST,
+    _SOFT,
     PAGE_READERS,
     page_pool,
     posting_excerpt,
@@ -128,7 +129,8 @@ __all__ = [
     "PAGE_READERS",
     "page_pool",
     "read_pages",
-    "_REQUIREMENTS",
+    "_MUST",
+    "_SOFT",
     "posting_excerpt",
     "ladder",
     "similar_ladder",

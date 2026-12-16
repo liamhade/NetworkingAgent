@@ -1,5 +1,7 @@
 """Page-reading helpers shared by the posting steps."""
 
+import pytest
+
 import config
 from pipeline import steps
 
@@ -9,7 +11,37 @@ def test_posting_excerpt_jumps_to_requirements() -> None:
     excerpt = steps.posting_excerpt(text, 600)
     assert len(excerpt) <= 600
     assert "4+ years of Go" in excerpt
-    assert excerpt.startswith("About us.")
+    assert excerpt.startswith("## Requirements")
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "**What You Should Have**",
+        "## What we require",
+        "Minimum Requirements:",
+        "Skills you’ll need to bring:",
+        "### Your expertise",
+        "What We Value",
+        "- Basic Qualifications",
+    ],
+)
+def test_posting_excerpt_finds_real_headings(heading: str) -> None:
+    text = "Our company pitch. " * 100 + f"\n{heading}\n- 6+ years of sales\n"
+    excerpt = steps.posting_excerpt(text, 300)
+    assert "6+ years of sales" in excerpt
+    assert "company pitch" not in excerpt
+
+
+def test_posting_excerpt_prefers_hard_requirements() -> None:
+    text = "Pitch. " * 50 + "\n## Who you are\n" + "You love customers. " * 60
+    text += "\n**Minimum requirements**\n- 7+ years in solutions engineering\n"
+    assert "7+ years" in steps.posting_excerpt(text, 300)
+
+
+def test_posting_excerpt_keeps_the_start_without_a_heading() -> None:
+    text = "We need 3+ years of Go. " + "More. " * 300
+    assert steps.posting_excerpt(text, 100).startswith("We need 3+ years")
 
 
 def test_read_pages_skips_pages_slower_than_the_timeout(monkeypatch) -> None:

@@ -67,18 +67,29 @@ def read_pages(
     return pages, trace
 
 
-_REQUIREMENTS = re.compile(
-    r"^#*\s*\**\s*(?:requirements|qualifications|what you(?:'|’)ll need|what we(?:'|’)re "
-    r"looking for|who you are|about you|you have|minimum qualifications|must have)",
+_APOS = "(?:'|’|�)?"
+_HEADING = r"^[#*>\-\s]*"
+_MUST = re.compile(
+    _HEADING + r"(?:(?:minimum|basic|core|required|key)\s+)?(?:requirements|qualifications|"
+    rf"what you{_APOS}ll need|what you need|what you should have|what we require|must haves?|"
+    rf"skills you{_APOS}ll need|your expertise|your experience)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+"""A heading that starts a posting's hard requirements ("What you should have", "Minimum
+requirements", "Skills you'll need to bring", ...): wordings seen on Greenhouse, Lever, Ashby
+and company pages."""
+_SOFT = re.compile(
+    _HEADING + rf"(?:what you bring|what we{_APOS}re looking for|what we value|who you are|"
+    r"about you|you have)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+"""A softer heading, used only when there is no hard one: postings such as Stripe's open with
+"Who you are" prose and list the real minimums under a later heading."""
 
 
 def posting_excerpt(text: str, limit: int) -> str:
     """At most `limit` characters of a posting, starting at its requirements section when it
-    has a recognizable one (that is where experience and must-haves are listed)."""
-    match = _REQUIREMENTS.search(text)
-    if match and match.start() > limit // 4:
-        head = text[: limit // 4].rstrip()
-        return short(f"{head}\n…\n{text[match.start() :]}", limit)
-    return short(text, limit)
+    has a recognizable one (that is where experience and must-haves are listed). The card
+    already carries the title and company, so the posting's opening pitch is left out."""
+    match = _MUST.search(text) or _SOFT.search(text)
+    return short(text[match.start() :] if match else text, limit)
