@@ -71,6 +71,8 @@ export interface JobResult {
   rank?: number | null
   /** Experience the posting asks for, e.g. "3+ years". */
   years_required?: string | null
+  /** At most two other hard requirements, e.g. "Bachelor's or equiv.", "TS/SCI clearance". */
+  requirements?: string[]
   /** The ranker's one-sentence reason for the score. */
   reason?: string | null
   /** Stable identity across searches (server-computed); keys the APPLIED toggle. */

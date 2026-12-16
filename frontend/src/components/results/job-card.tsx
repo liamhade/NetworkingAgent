@@ -9,6 +9,9 @@ import { Contacts } from './contacts'
 import { FitMeter } from './fit-meter'
 import type { RowContext } from './row-context'
 
+/** Requirement chips per card (the server sends at most this many), to keep cards uncluttered. */
+const MAX_REQUIREMENT_CHIPS = 2
+
 /** One ranked job: rank, title, company tag, facts, fit, reason and the contacts at the company. */
 export function JobCard({
   entry,
@@ -65,6 +68,11 @@ export function JobCard({
                   {job.years_required}
                 </span>
               )}
+              {job.requirements?.slice(0, MAX_REQUIREMENT_CHIPS).map((requirement) => (
+                <span key={requirement} className="req" title="Required by the posting">
+                  {requirement}
+                </span>
+              ))}
             </div>
           </div>
           <FitMeter score={job.score} />

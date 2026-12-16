@@ -637,6 +637,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .jmain{min-width:0;display:grid;gap:10px}
 .jreason{font-size:14.5px;max-width:78ch;margin:0}
 .rmeta .yrs{color:var(--text)}
+.rmeta .req{font-size:12.5px;color:var(--text);padding:1px 8px;border:1px solid var(--border);border-radius:999px;background:var(--bg)}
 .cotag[aria-pressed=true]{background:var(--co);color:var(--on-accent)}
 .contacts{border-top:1px solid var(--border);padding-top:10px;display:grid;gap:8px}
 .contacts.none{font-size:13.5px;color:var(--text2)}

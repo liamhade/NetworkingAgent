@@ -187,6 +187,7 @@ describe('ranking', () => {
                 score: 88,
                 salary: '$120k',
                 years_required: '3-5 years',
+                requirements: ["Bachelor's or equiv.", 'TS/SCI clearance'],
                 reason: 'Your SQL work lines up.',
               }),
             ],
@@ -207,6 +208,8 @@ describe('ranking', () => {
     expect(within(analyst).getByText('NYC')).toBeInTheDocument()
     expect(within(analyst).getByText('$120k')).toBeInTheDocument()
     expect(within(analyst).getByText('3-5 years')).toBeInTheDocument()
+    expect(within(analyst).getByText("Bachelor's or equiv.")).toBeInTheDocument()
+    expect(within(analyst).getByText('TS/SCI clearance')).toBeInTheDocument()
     expect(within(analyst).getByText('Strong fit')).toBeInTheDocument()
     expect(within(analyst).getByText('Your SQL work lines up.')).toBeInTheDocument()
     const align = within(analyst).getByRole('button', { name: /How you align/ })
