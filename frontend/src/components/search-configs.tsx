@@ -19,6 +19,8 @@ interface SearchConfigsProps {
   /** Overwrite a configuration's parameters with the current form. */
   onOverwrite: (id: string) => Promise<void>
   onDelete: (id: string) => Promise<void>
+  /** Set up an email digest that runs this configuration. */
+  onSchedule: (id: string) => void
 }
 
 /** "Saved searches" card in the search page's right rail: saved configurations, in creation order. */
@@ -32,6 +34,7 @@ export function SearchConfigs({
   onRename,
   onOverwrite,
   onDelete,
+  onSchedule,
 }: SearchConfigsProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingId, setConfirmingId] = useState<string | null>(null)
@@ -107,6 +110,7 @@ export function SearchConfigs({
                   confirming={confirmingId === config.id}
                   busy={busy}
                   onLoad={() => onLoad(config)}
+                  onSchedule={() => onSchedule(config.id)}
                   onRename={() => setEditingId(config.id)}
                   onOverwrite={() => run(() => onOverwrite(config.id))}
                   onAskDelete={() => setConfirmingId(config.id)}
@@ -184,6 +188,7 @@ function ConfigRow({
   confirming,
   busy,
   onLoad,
+  onSchedule,
   onRename,
   onOverwrite,
   onAskDelete,
@@ -195,6 +200,7 @@ function ConfigRow({
   confirming: boolean
   busy: boolean
   onLoad: () => void
+  onSchedule: () => void
   onRename: () => void
   onOverwrite: () => void
   onAskDelete: () => void
@@ -238,6 +244,15 @@ function ConfigRow({
             aria-label={`Load ${config.name}`}
           >
             Load
+          </button>
+          <button
+            type="button"
+            className="btn xs ghost"
+            aria-label={`Email me ${config.name} on a schedule`}
+            title="Email me on a schedule"
+            onClick={onSchedule}
+          >
+            <Icon name="mail" size="sm" />
           </button>
           <button
             type="button"
