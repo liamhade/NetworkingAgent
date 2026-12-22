@@ -8,6 +8,7 @@ python-multipart>=0.0.9
 pypdf>=5.0
 python-dotenv>=1.0
 pydantic>=2.7
+tzdata>=2025.1  # src/digests: time zones on Windows and slim images
 # src/builtin_nyc and src/google_serp
 requests>=2.32
 beautifulsoup4>=4.12

@@ -27,6 +27,8 @@ import search_runs
 import tools
 from admin import overview as admin_overview
 from auth import access, passwords, session, supabase
+from digests import routes as digest_routes
+from digests import scheduler as digest_scheduler
 from entities import catalog, keys
 from llm_usage import usage_context
 from schemas import (
@@ -72,7 +74,9 @@ async def lifespan(_: FastAPI):
         )
     accounts.seed()
     history.mark_interrupted()  # Nothing survives a restart: stale `running` -> failed.
+    digest_scheduler.start()
     yield
+    digest_scheduler.stop()
     tools.shutdown()
 
 
@@ -80,10 +84,11 @@ app = FastAPI(title="Enishi", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.CORS_ORIGINS,
-    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 app.add_middleware(session.SessionMiddleware)
+app.include_router(digest_routes.router)
 
 
 @app.exception_handler(supabase.AuthError)
