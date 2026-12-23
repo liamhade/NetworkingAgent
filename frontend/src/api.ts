@@ -579,3 +579,69 @@ export async function changePassword(currentPassword: string, newPassword: strin
   })
   if (!response.ok) throw new Error(await errorMessage(response))
 }
+
+export type IntervalUnit = 'hour' | 'day' | 'week' | 'month'
+
+/** "Every `every` `unit`s at `time`", in `timezone`. */
+export interface DigestSchedule {
+  every: number
+  unit: IntervalUnit
+  /** 0 = Monday; used when `unit` is `week`. */
+  weekdays: number[]
+  /** Used when `unit` is `month`; shorter months use their last day. */
+  day_of_month: number
+  /** `HH:MM`, 24-hour. */
+  time: string
+  /** IANA name, e.g. "America/New_York". */
+  timezone: string
+}
+
+/** A saved search that runs on a schedule and emails what is new. */
+export interface Digest {
+  id: string
+  config_id: string
+  /** null: the saved search was deleted. */
+  config_name: string | null
+  schedule: DigestSchedule
+  enabled: boolean
+  running: boolean
+  next_run_at: string
+  last_run: {
+    at: string
+    status: 'sent' | 'nothing_new' | 'failed' | 'cancelled'
+    detail: string
+    jobs: number
+    people: number
+  } | null
+}
+
+export interface DigestList {
+  /** False when emails can't be sent; `reason` says why. */
+  available: boolean
+  reason: string
+  /** Where the digests go: always the account's own address. */
+  email: string
+  /** Shortest hourly interval allowed. */
+  min_hours: number
+  digests: Digest[]
+}
+
+export const listDigests = (signal?: AbortSignal) => getJson<DigestList>('/api/digests', signal)
+
+export const createDigest = (config_id: string, schedule: DigestSchedule) =>
+  sendJson<Digest>('/api/digests', 'POST', { config_id, schedule })
+
+/** Change the saved search or schedule, or pause / resume (`enabled`). */
+export const updateDigest = (
+  id: string,
+  changes: { config_id?: string; schedule?: DigestSchedule; enabled?: boolean },
+) => sendJson<Digest>(`/api/digests/${encodeURIComponent(id)}`, 'PATCH', changes)
+
+/** Search and send now, without changing the schedule. */
+export const runDigest = (id: string) =>
+  sendJson<Digest>(`/api/digests/${encodeURIComponent(id)}/run`, 'POST', {})
+
+export async function deleteDigest(id: string): Promise<void> {
+  const response = await apiFetch(`/api/digests/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!response.ok) throw new Error(await errorMessage(response))
+}

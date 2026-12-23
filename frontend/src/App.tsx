@@ -38,6 +38,7 @@ import { SearchHistory } from '@/components/search-history'
 import { ToastProvider } from '@/components/toast'
 import { AboutPage } from '@/pages/about'
 import { AdminPage } from '@/pages/admin'
+import { DigestsPage } from '@/pages/digests'
 import { CompaniesPage, JobsPage, PeoplePage } from '@/pages/entities'
 import { Hero } from '@/pages/hero'
 import { ErrorBanner, Results } from '@/pages/results'
@@ -86,6 +87,8 @@ export default function App() {
   const [configsError, setConfigsError] = useState<string | null>(null)
   /** The configuration last loaded into (or saved from) the form. */
   const [activeConfigId, setActiveConfigId] = useState<string | null>(null)
+  /** The saved search the Digests page should open its form for. */
+  const [scheduleFor, setScheduleFor] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<string[]>([])
   const [results, setResults] = useState<SearchResults | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -407,6 +410,13 @@ export default function App() {
     navigate('search')
   }
 
+  const scheduleForHandled = useCallback(() => setScheduleFor(null), [])
+  /** A digest's search started or ended on the server. */
+  const refreshSearches = useCallback(() => {
+    listSearches().then(setHistory).catch(console.error)
+    setEntitiesVersion((version) => version + 1)
+  }, [])
+
   const pinProps = { pins, pinError, onTogglePin: togglePin }
 
   /**
@@ -464,6 +474,10 @@ export default function App() {
               onRename={renameConfig}
               onOverwrite={overwriteConfig}
               onDelete={removeConfig}
+              onSchedule={(id) => {
+                setScheduleFor(id)
+                navigate('digests')
+              }}
             />
           }
         />
@@ -553,6 +567,14 @@ export default function App() {
       >
         {view === 'admin' && user?.is_admin ? (
           <AdminPage />
+        ) : view === 'digests' ? (
+          <DigestsPage
+            configs={configs}
+            configsLoading={configsLoading}
+            scheduleFor={scheduleFor}
+            onScheduleForHandled={scheduleForHandled}
+            onSearchesChanged={refreshSearches}
+          />
         ) : view === 'about' ? (
           <AboutPage />
         ) : view === 'companies' ? (

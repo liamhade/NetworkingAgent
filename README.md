@@ -98,6 +98,10 @@ npm run build
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts (email + password, for emails you approve). Unset: everyone is `TEST_USER` |
 | `ACCESS_REQUEST_EMAIL` | | Your inbox: people email it from their address to request access (`python -m auth.access approve <email>`) |
 | `OWNER_EMAIL` | | Your account email: always allowed in, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
+| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Scheduled email digests, sent with [Resend](https://resend.com) from an address on a domain verified there. Unset: digests are off |
+| `APP_BASE_URL` | Railway's domain | Public address for links in emails |
+| `MAX_DIGESTS_PER_USER` | `5` | Email digests one user can have (each run is a full search) |
+| `DIGEST_MIN_HOURS` | `6` | Shortest hourly interval for a digest |
 | `LOCAL_DEV_MODE` | `false` | `true`: the sign-in page stays, but any credentials sign in as TEST_USER (no Supabase). Localhost only; never on a host. See `docs/local-dev-mode/plan.md` |
 | `SERPER_API_KEY` / `SERPAPI_API_KEY` | | Google results from serper.dev / serpapi.com instead of Chrome (no CAPTCHAs, ~1-2 s) |
 | `GOOGLE_RESOLVE_URLS` | `true` | Follow Google redirects to real URLs (slower) |

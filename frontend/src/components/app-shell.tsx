@@ -15,6 +15,7 @@ const NAV_ITEMS: { view: View; label: string; icon: IconName }[] = [
   { view: 'companies', label: 'Companies', icon: 'building' },
   { view: 'jobs', label: 'Jobs', icon: 'briefcase' },
   { view: 'people', label: 'People', icon: 'users' },
+  { view: 'digests', label: 'Digests', icon: 'mail' },
   { view: 'about', label: 'About', icon: 'info' },
 ]
 
@@ -35,7 +36,7 @@ interface AppShellProps {
 }
 
 /**
- * Top bar (brand, Search / Companies / Jobs / People [/ Admin for the owner], theme toggle,
+ * Top bar (brand, Search / Companies / Jobs / People / Digests / About [/ Admin for the owner], theme toggle,
  * user) and the page grid.
  */
 export function AppShell({

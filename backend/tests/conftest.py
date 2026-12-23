@@ -108,6 +108,15 @@ def accounts_off(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def email_off(monkeypatch: pytest.MonkeyPatch):
+    """Never let tests send email, or start the digest thread, whatever `.env` holds."""
+    import config
+
+    for name in ("RESEND_API_KEY", "DIGEST_FROM_EMAIL", "APP_BASE_URL"):
+        monkeypatch.setattr(config, name, "")
+
+
+@pytest.fixture(autouse=True)
 def every_board_on(request, monkeypatch: pytest.MonkeyPatch):
     """Pipeline tests predate the narrower defaults (`catalog.DEFAULT_ON`) and expect every
     board on unless they say otherwise. Mark a test `real_board_defaults` to keep the real ones.

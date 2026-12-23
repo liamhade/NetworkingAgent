@@ -147,6 +147,25 @@ OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 """The owner's account email: always allowed in, and the only one that sees the Admin tab
 (the whitelist and every user's LLM usage). See `admin`."""
 
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+"""Resend key (https://resend.com) that sends the email digests. Unset: digests are off."""
+
+DIGEST_FROM_EMAIL = os.environ.get("DIGEST_FROM_EMAIL", "").strip()
+"""Sender of the digests, on a domain verified at Resend: `Enishi <digest@example.com>`."""
+
+_railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+APP_BASE_URL = (
+    os.environ.get("APP_BASE_URL", "").strip()
+    or (f"https://{_railway_domain}" if _railway_domain else "")
+).rstrip("/")
+"""Public address of the app, for links in emails. Railway's own domain when unset."""
+
+MAX_DIGESTS_PER_USER = max(1, int(os.environ.get("MAX_DIGESTS_PER_USER", "5")))
+"""Email digests one user can have; every run is a full search."""
+
+DIGEST_MIN_HOURS = max(1, min(168, int(os.environ.get("DIGEST_MIN_HOURS", "6"))))
+"""Shortest hourly interval a digest can have."""
+
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "auto").strip().lower()
 """Session cookies' `Secure` flag: `auto` (when the request came over HTTPS, including
 behind a proxy that sets `X-Forwarded-Proto`), `true` or `false`."""
