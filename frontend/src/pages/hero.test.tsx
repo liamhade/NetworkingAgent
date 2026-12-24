@@ -8,6 +8,8 @@ import { BOARDS } from '@/test/boards'
 vi.mock('@/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api')>()),
   getSearchBoards: vi.fn(),
+  parseResume: vi.fn(),
+  getSavedResume: vi.fn(),
 }))
 
 const getSearchBoards = vi.mocked(api.getSearchBoards)
@@ -168,5 +170,45 @@ describe('Hero companies and roles', () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ companies: [], roles: ['Data Analyst'] }),
     )
+  })
+})
+
+describe('Hero resume and goal', () => {
+  const GUESS = 'Software engineering roles'
+  const upload = async (initial: api.SearchRequest) => {
+    vi.mocked(api.parseResume).mockResolvedValue({
+      background: 'I am an engineer.',
+      location: 'Chicago, IL',
+      looking_for: GUESS,
+      education: [],
+    })
+    vi.mocked(api.getSavedResume).mockResolvedValue(null)
+    const user = userEvent.setup()
+    render(<Hero initial={initial} onSubmit={vi.fn()} />)
+    await user.upload(
+      screen.getByLabelText('Resume PDF'),
+      new File(['%PDF'], 'cv.pdf', { type: 'application/pdf' }),
+    )
+    await screen.findByDisplayValue('I am an engineer.')
+    return user
+  }
+  const goal = () => screen.getByLabelText(/What you are looking for/)
+
+  it('keeps the goal and location the user typed', async () => {
+    await upload({ background: '', location: 'New York', looking_for: 'Museum exhibits' })
+    expect(goal()).toHaveValue('Museum exhibits')
+    expect(screen.getByLabelText('Location')).toHaveValue('New York')
+    expect(screen.queryByRole('button', { name: 'Use this' })).toBeNull()
+  })
+
+  it('offers its guess for an empty goal, and says so once it is used', async () => {
+    const user = await upload({ background: '', location: '', looking_for: '' })
+    expect(goal()).toHaveValue('')
+    expect(screen.getByLabelText('Location')).toHaveValue('Chicago, IL')
+    await user.click(screen.getByRole('button', { name: 'Use this' }))
+    expect(goal()).toHaveValue(GUESS)
+    expect(screen.getByText(/guessed from your past jobs/)).toBeInTheDocument()
+    await user.type(goal(), ' at museums')
+    expect(screen.queryByText(/guessed from your past jobs/)).toBeNull()
   })
 })
