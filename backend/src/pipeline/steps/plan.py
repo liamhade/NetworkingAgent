@@ -30,6 +30,7 @@ T = TypeVar("T", bound=BaseModel)
 MAX_JOB_QUERIES = 3
 MAX_GOOGLE_QUERIES = 2
 MAX_ATS_QUERIES = 2
+MAX_GOAL_TERMS = 8
 MIN_JOBS_BEFORE_GOOGLE = 5
 """Fewer jobs than this from the planned sources (and no Google query planned) adds one."""
 
@@ -88,6 +89,7 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
             "role_titles": [t.strip() for t in plan.role_titles if t.strip()][
                 : prompts.max_role_titles(roles)
             ],
+            "goal_terms": [t.strip() for t in plan.goal_terms if t.strip()][:MAX_GOAL_TERMS],
             "builtin_jobs": plan.builtin_jobs[:max_jobs],
             "builtin_companies": plan.builtin_companies[:1],
             "conservation_jobs": plan.conservation_jobs[:max_jobs],

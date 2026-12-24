@@ -1,7 +1,8 @@
 """The `filter` node: cheap code-only cuts before any posting is read or ranked.
 
 Drops duplicates, jobs far from the user and jobs that ask for far more experience than the
-user has; keeps the most recent, best title-matched `config.RANK_MAX_JOBS`; then completes
+user has; keeps the `config.RANK_MAX_JOBS` closest to what the user asked for (the plan's
+`goal_terms`, then its role titles, then the most recent); then completes
 those with `complete_jobs` (boards such as builtinnyc.com answer a burst of reads with HTTP
 429, so only jobs that survive are read) and drops, again, jobs whose real requirements turn
 out to be far above the user's level. Every cut is conservative: a job with an unknown
@@ -27,6 +28,7 @@ FAR_YEARS = 4
 
 _STATE = re.compile(r",\s*([A-Z]{2})\b")
 _WORD = re.compile(r"[a-z]{2,}")
+_TERM = re.compile(r"[a-z0-9+#]+")
 _GENERIC = {
     "remote", "hybrid", "onsite", "site", "office", "in", "on", "or", "and", "the", "of", "area",
     "metro", "greater", "united", "states", "usa", "us", "anywhere", "nationwide", "north",
@@ -98,24 +100,79 @@ def dedupe(jobs: list[Job]) -> list[Job]:
     return kept
 
 
-def order_jobs(jobs: list[Job], role_titles: list[str]) -> list[Job]:
-    """Most recent first, then (stable) the best title match to the planned roles first."""
+_COMMON_TITLE_WORDS = {
+    "analyst", "associate", "data", "developer", "engineer", "engineering", "junior", "lead",
+    "manager", "officer", "scientist", "senior", "software", "specialist", "staff",
+}  # fmt: skip
+"""Title words shared by unrelated jobs: alone they don't show that a job is what was asked."""
+
+
+def _stem(word: str) -> str:
+    """Crude stem, matched as a prefix: "agents" -> "agent", "immunology" -> "immunolog"
+    (also "immunological"), "engineering" -> "engineer"."""
+    if len(word) > 6 and word.endswith("ing"):
+        return word[:-3]
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        return word[:-1]
+    return word[:-1] if len(word) > 6 and word.endswith("y") else word
+
+
+def _has(stem: str, words: list[str]) -> bool:
+    # Short words must match whole ("ai" is not the start of "aid"), plurals aside.
+    return any(
+        w == stem or w == stem + "s" or (len(stem) > 3 and w.startswith(stem)) for w in words
+    )
+
+
+def goal_hits(job: Job, goal_terms: list[str]) -> int:
+    """How strongly the listing shows what the user asked for: 2 for every goal term in the
+    title, 1 for one in the company, summary or level. Terms made only of common title words
+    are ignored."""
+    title = _TERM.findall(job.title.lower())
+    rest = _TERM.findall(f"{job.company} {job.summary} {job.level}".lower())
+    hits = 0
+    for term in dict.fromkeys(t.lower() for t in goal_terms):
+        words = _TERM.findall(term)
+        if not words or set(words) <= _COMMON_TITLE_WORDS:
+            continue
+        stems = [_stem(w) for w in words]
+        if all(_has(s, title) for s in stems):
+            hits += 2
+        elif all(_has(s, title + rest) for s in stems):
+            hits += 1
+    return hits
+
+
+def order_jobs(jobs: list[Job], role_titles: list[str], goal_terms: list[str]) -> list[Job]:
+    """The jobs that show the most of what the user asked for first, then the best title match
+    to the planned roles, then the most recent."""
     words = {w for t in role_titles for w in _WORD.findall(t.lower()) if len(w) > 2}
     by_date = sorted(jobs, key=lambda j: j.posted_at, reverse=True)
-    return sorted(by_date, key=lambda j: -len(words & set(_WORD.findall(j.title.lower()))))
+
+    def closeness(job: Job) -> tuple[int, int]:
+        overlap = len(words & set(_WORD.findall(job.title.lower())))
+        return -goal_hits(job, goal_terms), -overlap
+
+    return sorted(by_date, key=closeness)
 
 
 def filter_jobs(
-    jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
+    jobs: list[Job],
+    request: SearchRequest,
+    role_titles: list[str],
+    location: str,
+    limit: int,
+    goal_terms: list[str] | None = None,
 ) -> tuple[list[Job], dict[str, int]]:
     """The jobs worth reading and ranking, and how many each cut dropped."""
+    terms = goal_terms or []
     if request.companies or request.roles:
-        return _filter_targeted(jobs, request, role_titles, location, limit)
+        return _filter_targeted(jobs, request, role_titles, location, limit, terms)
     years = user_years(request)
     unique = dedupe(jobs)
     near = [j for j in unique if not far_from(location, j.location)]
     fitting = [j for j in near if not too_senior(j, years)]
-    kept = order_jobs(fitting, role_titles)[:limit]
+    kept = order_jobs(fitting, role_titles, terms)[:limit]
     counts = {
         "jobs": len(jobs),
         "duplicates": len(jobs) - len(unique),
@@ -127,7 +184,12 @@ def filter_jobs(
 
 
 def _filter_targeted(
-    jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
+    jobs: list[Job],
+    request: SearchRequest,
+    role_titles: list[str],
+    location: str,
+    limit: int,
+    goal_terms: list[str],
 ) -> tuple[list[Job], dict[str, int]]:
     """`filter_jobs` for a search limited to companies or roles. What the user asked for beats
     their profile: experience never drops a job, nor does location when they named companies.
@@ -143,7 +205,7 @@ def _filter_targeted(
         off_role = bool(request.roles) and not title_matches(job, wanted)
         return off_role, far_from(location, job.location) + too_senior(job, years)
 
-    kept = sorted(order_jobs(near, wanted), key=misfit)[:limit]
+    kept = sorted(order_jobs(near, wanted, goal_terms), key=misfit)[:limit]
     counts = {
         "jobs": len(jobs),
         "duplicates": len(jobs) - len(unique),
@@ -208,13 +270,24 @@ def filter_node(state: PipelineState) -> dict:
     jobs = state["jobs"]
     status(f"Filtering {plural(len(jobs), 'job')}")
     kept, counts = filter_jobs(
-        jobs, request, plan.role_titles, request.location or plan.location, config.RANK_MAX_JOBS
+        jobs,
+        request,
+        plan.role_titles,
+        request.location or plan.location,
+        config.RANK_MAX_JOBS,
+        plan.goal_terms,
     )
+    on_goal = sum(goal_hits(j, plan.goal_terms) > 0 for j in kept)
     trace = [
         TraceStep(
             step="filter",
             source="filter",
-            args={**counts, "user_years": user_years(request), "limit": config.RANK_MAX_JOBS},
+            args={
+                **counts,
+                "user_years": user_years(request),
+                "limit": config.RANK_MAX_JOBS,
+                "on_goal": on_goal,
+            },
             count=len(kept),
         )
     ]

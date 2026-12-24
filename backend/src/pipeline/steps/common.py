@@ -76,13 +76,14 @@ def clean_schools(education: Iterable[str]) -> list[str]:
 
 
 def format_profile(request: SearchRequest) -> str:
+    """The user for the LLM steps: what they want first, then who they are."""
     schools = clean_schools(request.education)
-    education = f"<education>{'; '.join(schools)}</education>\n" if schools else ""
+    education = f"\n<education>{'; '.join(schools)}</education>" if schools else ""
     return (
-        f"<background>\n{request.background.strip()}\n</background>\n"
-        f"{education}"
+        f"<looking_for>\n{request.looking_for.strip()}\n</looking_for>\n"
         f"<location>{request.location.strip() or 'not specified'}</location>\n"
-        f"<looking_for>\n{request.looking_for.strip()}\n</looking_for>"
+        f"<background>\n{request.background.strip()}\n</background>"
+        f"{education}"
         f"{_format_targets(request)}"
     )
 

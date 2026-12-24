@@ -37,6 +37,17 @@ the ordinary ones.
 - `rank_jobs`: drops `matches_role: false` and jobs at other companies before the `MAX_JOBS` cut.
   It never falls back to off-target jobs: nothing left sets `error`, which ends the graph.
 
+## What the user wants vs. who they are
+
+`looking_for` decides what is searched and ranked first; the background only decides the level and
+checks requirements (design and measurements: `docs/search-intent/`).
+
+- `plan`: role titles and `goal_terms` come from `looking_for`.
+- `filter`: `order_jobs` puts jobs showing the `goal_terms` first, before the `RANK_MAX_JOBS` cut.
+- `rank_jobs`: the LLM scores `goal_match` and `background_fit`; `combined_score` makes the one score.
+  Both are in the trace (`rank_jobs` / `validate` / `scores`).
+- After changing these prompts, run `research/search_intent/compare.py` (real LLMs, about $0.25).
+
 ## Layout
 
 - `graph.py`: builds the graph; `run_search()` yields the status/result/error event stream
