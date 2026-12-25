@@ -15,6 +15,7 @@ from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
+from langchain_core.runnables import RunnableConfig
 
 from llm_usage import context, pricing, recorder
 
@@ -195,6 +196,7 @@ usage_handler = UsageCallbackHandler()
 """The one shared handler (LangChain de-duplicates it when attached in several places)."""
 
 
-def run_config(purpose: str, **extra: Any) -> dict[str, Any]:
+def run_config(purpose: str, **extra: Any) -> RunnableConfig:
     """A LangChain `config` that logs usage and labels the call site."""
-    return {"callbacks": [usage_handler], "metadata": {PURPOSE_KEY: purpose}, **extra}
+    config: RunnableConfig = {"callbacks": [usage_handler], "metadata": {PURPOSE_KEY: purpose}}
+    return {**config, **extra}

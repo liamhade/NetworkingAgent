@@ -153,6 +153,43 @@ def status_of(user_id: str, email: str) -> Status | None:
     return None
 
 
+def _print_requests() -> None:
+    entries = list_all()
+    if not entries:
+        print("No access requests yet.")
+    for e in entries:
+        when = e.requested_at.strftime("%Y-%m-%d %H:%M") if e.requested_at else "not requested"
+        print(f"{e.status:8}  {e.email:40}  {when}")
+
+
+def _reset_password(email: str) -> int:
+    from . import passwords, supabase
+
+    if not config.auth_enabled():
+        print("Accounts are off (no Supabase settings): there's no password.", file=sys.stderr)
+        return 1
+    try:
+        password = passwords.reset(email)
+    except supabase.AuthError as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
+    print(f"{normalize(email)}: new temporary password: {password}")
+    print("Sign in with it, then change it from the top bar (Change password).")
+    return 0
+
+
+def _apply_command(command: str, email: str) -> int:
+    """`approve` or `deny` one email."""
+    try:
+        entry = approve(email) if command == "approve" else deny(email)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    signed_up = "" if entry.user_id else " (no account yet: their request will be approved at once)"
+    print(f"{entry.email}: {entry.status}{signed_up}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m auth.access")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -166,38 +203,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "list":
-        entries = list_all()
-        if not entries:
-            print("No access requests yet.")
-        for e in entries:
-            when = e.requested_at.strftime("%Y-%m-%d %H:%M") if e.requested_at else "not requested"
-            print(f"{e.status:8}  {e.email:40}  {when}")
+        _print_requests()
         return 0
     if "@" not in args.email:
         print(f"Not an email address: {args.email}", file=sys.stderr)
         return 1
     if args.command == "reset-password":
-        from . import passwords, supabase
-
-        if not config.auth_enabled():
-            print("Accounts are off (no Supabase settings): there's no password.", file=sys.stderr)
-            return 1
-        try:
-            password = passwords.reset(args.email)
-        except supabase.AuthError as exc:
-            print(exc.message, file=sys.stderr)
-            return 1
-        print(f"{normalize(args.email)}: new temporary password: {password}")
-        print("Sign in with it, then change it from the top bar (Change password).")
-        return 0
-    try:
-        entry = approve(args.email) if args.command == "approve" else deny(args.email)
-    except ValueError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    signed_up = "" if entry.user_id else " (no account yet: their request will be approved at once)"
-    print(f"{entry.email}: {entry.status}{signed_up}")
-    return 0
+        return _reset_password(args.email)
+    return _apply_command(args.command, args.email)
 
 
 if __name__ == "__main__":

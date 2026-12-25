@@ -105,11 +105,17 @@ def _icon_text(card: Tag, icon_class: str) -> str | None:
     return _text(row)
 
 
+def _attr(tag: Tag, name: str) -> str | None:
+    """A single-valued attribute of `tag`, or None."""
+    value = tag.get(name)
+    return value if isinstance(value, str) else None
+
+
 def _parse_job_card(card: Tag) -> Job | None:
     """Parse one ``div[data-id=job-card]``; None if essential fields are missing."""
     title_link = card.select_one('a[data-id="job-card-title"]')
     company_link = card.select_one('a[data-id="company-title"]')
-    job_id = _int(card.get("id", "")) if isinstance(card.get("id"), str) else None
+    job_id = _int(_attr(card, "id"))
     if title_link is None or company_link is None or job_id is None:
         return None
 
@@ -126,9 +132,9 @@ def _parse_job_card(card: Tag) -> Job | None:
     return Job(
         id=job_id,
         title=_text(title_link) or "",
-        url=_abs(title_link.get("href")) or "",
+        url=_abs(_attr(title_link, "href")) or "",
         company_name=_text(company_link) or "",
-        company_url=_abs(company_link.get("href")),
+        company_url=_abs(_attr(company_link, "href")),
         posted=_text(posted_tag.parent) if posted_tag else None,
         work_arrangement=_icon_text(card, "fa-house-building"),
         location=_icon_text(card, "fa-location-dot"),

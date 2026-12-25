@@ -132,6 +132,18 @@ def _resolve_approved(token: str | None, refresh: str | None) -> tuple[SupabaseU
     return user, change
 
 
+def _cookie_headers(change: Any, request: Request) -> list[str]:
+    """The `set-cookie` headers that carry out `change` (see `_resolve`)."""
+    if change is None:
+        return []
+    holder = Response()
+    if change is _CLEAR:
+        clear_session_cookies(holder, is_secure(request))
+    else:
+        set_session_cookies(holder, change, is_secure(request))
+    return holder.headers.getlist("set-cookie")
+
+
 class SessionMiddleware:
     """Pure ASGI, so streamed responses (search events) pass through untouched."""
 
@@ -166,15 +178,7 @@ class SessionMiddleware:
             await response(scope, receive, send)
             return
         scope.setdefault("state", {})[_STATE_KEY] = user
-
-        cookies: list[str] = []
-        if change is not None:
-            holder = Response()
-            if change is _CLEAR:
-                clear_session_cookies(holder, is_secure(request))
-            else:
-                set_session_cookies(holder, change, is_secure(request))
-            cookies = holder.headers.getlist("set-cookie")
+        cookies = _cookie_headers(change, request)
 
         async def send_with_cookies(message: Message) -> None:
             if message["type"] == "http.response.start" and cookies:

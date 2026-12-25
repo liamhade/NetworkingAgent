@@ -13,7 +13,7 @@ NY = "America/New_York"
 
 
 def make(unit: str, **fields) -> Schedule:
-    return Schedule(**{"unit": unit, "time": "08:00", "timezone": NY, **fields})
+    return Schedule.model_validate({"unit": unit, "time": "08:00", "timezone": NY, **fields})
 
 
 def runs(schedule: Schedule, now: datetime, count: int) -> list[str]:

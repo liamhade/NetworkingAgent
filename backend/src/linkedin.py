@@ -184,6 +184,23 @@ def _is_location(segment: str) -> bool:
     return "," in s or s.endswith(" Area") or s.lower() in _LOCATION_COUNTRIES
 
 
+def _current_company(current: str, snippet: str, headline: str, company: str) -> str:
+    """The company they work at now, from the snippet's company segment (`current`), else
+    "Experience: X", else the headline; "" if none of them says."""
+    # The snippet runs the current company into the about text ("Ramp Data at Ramp ..."),
+    # so only the target company can be recognised there.
+    if current and _starts_with_company(current, company):
+        if f"{_norm(current)} ".startswith(f"{_norm(company)} "):
+            return current[: len(_clean_company(company))]
+        # Matched an alias ("USDA-APHIS ...", "Artefact ..."): the about text follows.
+        return _clean_company(company)
+    match = _EXPERIENCE.search(snippet)
+    if match and (found := match.group(1).strip()):
+        return found
+    match = _HEADLINE_COMPANY.search(headline)
+    return match.group(1).strip(" …") if match else ""
+
+
 def parse_profile(result: SearchResult, company: str) -> dict:
     """Name, headline, current title/company, location and whether they're at `company`.
 
@@ -206,22 +223,7 @@ def parse_profile(result: SearchResult, company: str) -> dict:
         if ":" in title:  # e.g. "Datadog Experience: Datadog": no title shown
             title = ""
 
-    found = ""
-    # The snippet runs the current company into the about text ("Ramp Data at Ramp ..."),
-    # so only the target company can be recognised there.
-    if current and _starts_with_company(current, company):
-        if f"{_norm(current)} ".startswith(f"{_norm(company)} "):
-            found = current[: len(_clean_company(company))]
-        else:  # matched an alias ("USDA-APHIS ...", "Artefact ..."): the about text follows
-            found = _clean_company(company)
-    if not found:
-        match = _EXPERIENCE.search(snippet)
-        if match:
-            found = match.group(1).strip()
-    if not found:
-        match = _HEADLINE_COMPANY.search(headline)
-        if match:
-            found = match.group(1).strip(" …")
+    found = _current_company(current, snippet, headline, company)
 
     left = any(
         re.search(rf"\b(?:ex|former(?:ly)?)[\s-]+{re.escape(alias)}\b", _norm(headline))

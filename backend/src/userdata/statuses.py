@@ -29,7 +29,7 @@ def _path(user_id: str) -> Path:
     return accounts.user_dir(user_id) / "statuses.json"
 
 
-def _load(user_id: str) -> dict[str, dict[str, dict]]:
+def _load(user_id: str) -> dict[EntityStatusKind, dict[str, dict]]:
     return storage.read_keyed(_path(user_id), KINDS)
 
 

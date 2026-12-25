@@ -127,6 +127,64 @@ def _fallback_jobs(jobs: list[JobPosting], targets: Targets) -> list[JobPosting]
     return jobs
 
 
+def _pick(
+    ranking: JobRanking, by_id: dict[str, JobPosting], targets: Targets | None
+) -> tuple[dict[str, tuple[int, int, JobRank]], list[str]]:
+    """The ranker's usable entries by job id, as (score, ranker position, entry), and what
+    was dropped: unknown ids, duplicates and, with `targets`, jobs off target."""
+    picked: dict[str, tuple[int, int, JobRank]] = {}
+    dropped: list[str] = []
+    for position, entry in enumerate(ranking.jobs):
+        job_id = entry.id.strip()
+        if job_id not in by_id:
+            dropped.append(f"{job_id}: not a gathered job")
+        elif job_id in picked:
+            dropped.append(f"{job_id}: duplicate")
+        elif targets and (reason := _off_target(by_id[job_id], entry, targets)):
+            dropped.append(f"{job_id}: {reason}")
+        else:
+            score = combined_score(entry.goal_match, entry.background_fit)
+            picked[job_id] = (score, position, entry)
+    return picked, dropped
+
+
+def _drop_unfit(picked: dict[str, tuple[int, int, JobRank]]) -> list[str]:
+    """Remove jobs off the user's goal or out of their reach, when enough others are left.
+    Returns what was dropped."""
+    unfit = {
+        i: "not what the user is looking for" if e.goal_match <= WEAK_SCORE else "out of reach"
+        for i, (_, _, e) in picked.items()
+        if e.goal_match <= WEAK_SCORE or e.background_fit <= OUT_OF_REACH
+    }
+    if len(picked) - len(unfit) < MIN_ON_GOAL_JOBS:
+        return []
+    for job_id in unfit:
+        del picked[job_id]
+    return [f"{job_id}: {reason}" for job_id, reason in unfit.items()]
+
+
+def _ranked_job(
+    job: JobPosting, entry: JobRank, rank: int, score: int, targets: Targets | None
+) -> RankedJob:
+    company = _employer(job, entry.company)
+    if targets and targets.limit_companies:
+        company = targets.companies.match(company) or company  # the user's spelling
+    updates = {"company": company}
+    years = entry.years_required.strip()
+    if years:
+        updates["years_required"] = years
+    return RankedJob(
+        job=job.model_copy(update=updates),
+        rank=rank,
+        score=score,
+        goal_match=scored(entry.goal_match),
+        background_fit=scored(entry.background_fit),
+        reason=entry.reason.strip(),
+        alignment=entry.alignment.strip() or entry.reason.strip(),
+        years_required=updates.get("years_required", job.years_required),
+    )
+
+
 def validate_ranking(
     ranking: JobRanking,
     jobs: list[JobPosting],
@@ -143,52 +201,14 @@ def validate_ranking(
     their reach (`background_fit` at most `OUT_OF_REACH`) are dropped when enough others are
     left."""
     by_id = {j.id: j for j in jobs}
-    picked: dict[str, tuple[int, int, JobRank]] = {}
-    dropped: list[str] = []
-    for position, entry in enumerate(ranking.jobs):
-        job_id = entry.id.strip()
-        if job_id not in by_id:
-            dropped.append(f"{job_id}: not a gathered job")
-        elif job_id in picked:
-            dropped.append(f"{job_id}: duplicate")
-        elif targets and (reason := _off_target(by_id[job_id], entry, targets)):
-            dropped.append(f"{job_id}: {reason}")
-        else:
-            score = combined_score(entry.goal_match, entry.background_fit)
-            picked[job_id] = (score, position, entry)
+    picked, dropped = _pick(ranking, by_id, targets)
     if not targets:
-        unfit = {
-            i: "not what the user is looking for" if e.goal_match <= WEAK_SCORE else "out of reach"
-            for i, (_, _, e) in picked.items()
-            if e.goal_match <= WEAK_SCORE or e.background_fit <= OUT_OF_REACH
-        }
-        if len(picked) - len(unfit) >= MIN_ON_GOAL_JOBS:
-            for job_id, reason in unfit.items():
-                del picked[job_id]
-                dropped.append(f"{job_id}: {reason}")
+        dropped += _drop_unfit(picked)
     order = sorted(picked.values(), key=lambda item: (-item[0], item[1]))
-    ranked: list[RankedJob] = []
-    for score, _, entry in order[:max_jobs]:
-        job = by_id[entry.id.strip()]
-        company = _employer(job, entry.company)
-        if targets and targets.limit_companies:
-            company = targets.companies.match(company) or company  # the user's spelling
-        updates = {"company": company}
-        years = entry.years_required.strip()
-        if years:
-            updates["years_required"] = years
-        ranked.append(
-            RankedJob(
-                job=job.model_copy(update=updates),
-                rank=len(ranked) + 1,
-                score=score,
-                goal_match=scored(entry.goal_match),
-                background_fit=scored(entry.background_fit),
-                reason=entry.reason.strip(),
-                alignment=entry.alignment.strip() or entry.reason.strip(),
-                years_required=updates.get("years_required", job.years_required),
-            )
-        )
+    ranked = [
+        _ranked_job(by_id[entry.id.strip()], entry, rank, score, targets)
+        for rank, (score, _, entry) in enumerate(order[:max_jobs], start=1)
+    ]
     dropped += [f"{e.id.strip()}: over the limit of {max_jobs}" for _, _, e in order[max_jobs:]]
     keywords: dict[str, list[str]] = {}
     for company in ranking.companies:

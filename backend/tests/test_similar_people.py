@@ -8,7 +8,7 @@ from pipeline_fakes import FakeSources, alumnus, notes_for, plan, profile
 
 import config
 from pipeline import steps
-from pipeline.state import ChosenCompany
+from pipeline.state import ChosenCompany, PipelineState
 from schemas import SearchRequest
 
 SCHOOL = "Cornell University"
@@ -167,7 +167,7 @@ def test_marked_people_keep_their_mark_through_compile_matching(sources) -> None
 
 def test_the_pipeline_node_passes_the_users_school(sources) -> None:
     sources.school_people[("Ramp", "data manager", "New York")] = [alumnus("Ramp", SCHOOL, 0)]
-    state = {
+    state: PipelineState = {
         "request": SearchRequest(background="b", looking_for="l", education=[SCHOOL]),
         "plan": plan(),
         "chosen": [ChosenCompany(name="Ramp", score=90, people_keywords=["data manager"])],

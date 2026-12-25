@@ -186,7 +186,9 @@ def test_supabase_token_alone_is_not_enough(fake: FakeSupabase) -> None:
     assert client.get("/api/me").status_code == 401
 
     assert _login(_client(), "sneaky@x.com").status_code == 403
-    assert access.get("sneaky@x.com").status == "pending"  # now shows up for the owner
+    assert (
+        entry := access.get("sneaky@x.com")
+    ) and entry.status == "pending"  # now shows up for the owner
 
 
 def test_invite_code_accounts_stay_approved(fake: FakeSupabase) -> None:
@@ -198,7 +200,7 @@ def test_invite_code_accounts_stay_approved(fake: FakeSupabase) -> None:
 
     client = _client()
     assert _login(client, "old@x.com").status_code == 200
-    assert access.get("old@x.com").status == "approved"
+    assert (entry := access.get("old@x.com")) and entry.status == "approved"
 
 
 def test_failed_creation_records_nothing_and_duplicates_are_409(fake: FakeSupabase) -> None:

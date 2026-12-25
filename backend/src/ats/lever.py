@@ -116,11 +116,11 @@ _LIST_ITEM = re.compile(r"<li[^>]*>|<br\s*/?>", re.IGNORECASE)
 
 def _description(raw: dict[str, Any]) -> list[str]:
     """The posting's plain-text description, its lists (requirements, ...) and closing text."""
-    lists = raw.get("lists") if isinstance(raw.get("lists"), list) else []
+    lists = raw.get("lists")
     items = [
         f"{item.get('text') or ''}:\n"
         + re.sub(r"<[^>]+>", " ", _LIST_ITEM.sub("\n", item["content"]))
-        for item in lists
+        for item in (lists if isinstance(lists, list) else [])
         if isinstance(item, dict) and isinstance(item.get("content"), str)
     ]
     plain = [raw.get(k) for k in ("descriptionPlain", "additionalPlain")]

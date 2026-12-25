@@ -2,9 +2,12 @@
 
 import json
 from pathlib import Path
+from typing import TypeVar
+
+K = TypeVar("K", bound=str)
 
 
-def read_keyed(path: Path, kinds: tuple[str, ...]) -> dict[str, dict[str, dict]]:
+def read_keyed(path: Path, kinds: tuple[K, ...]) -> dict[K, dict[str, dict]]:
     """`{kind: {key: entry}}` from `path`; a missing or corrupt file reads as empty."""
     data: object = {}
     if path.is_file():

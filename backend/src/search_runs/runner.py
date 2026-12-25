@@ -112,6 +112,23 @@ def start(user_id: str, request: SearchRequest, search_id: str) -> None:
     ).start()
 
 
+def _clean_up(run: _Run, user_id: str, search_id: str, events: object) -> None:
+    """Close the pipeline, end the run's event stream and drop it from the registry."""
+    try:
+        close = getattr(events, "close", None)  # Plain iterators (in tests) have none.
+        if close is not None:
+            close()  # Stops a cancelled pipeline at the step it is in.
+    except Exception:  # noqa: BLE001
+        log.exception("Could not close the search pipeline")
+    finally:
+        # Finished (and saved) before it leaves the registry, so a late `attach` finds
+        # the final record on disk.
+        run.finish()
+        with _runs_guard:
+            if _runs.get((user_id, search_id)) is run:
+                del _runs[(user_id, search_id)]
+
+
 def _execute(run: _Run, user_id: str, request: SearchRequest, search_id: str) -> None:
     trace: list[TraceStep] | None = None
     events = None
@@ -146,19 +163,7 @@ def _execute(run: _Run, user_id: str, request: SearchRequest, search_id: str) ->
         log.exception("Search failed")
         _fail(run, user_id, search_id, f"Search failed: {exc}")
     finally:
-        try:
-            close = getattr(events, "close", None)  # Plain iterators (in tests) have none.
-            if close is not None:
-                close()  # Stops a cancelled pipeline at the step it is in.
-        except Exception:  # noqa: BLE001
-            log.exception("Could not close the search pipeline")
-        finally:
-            # Finished (and saved) before it leaves the registry, so a late `attach` finds
-            # the final record on disk.
-            run.finish()
-            with _runs_guard:
-                if _runs.get((user_id, search_id)) is run:
-                    del _runs[(user_id, search_id)]
+        _clean_up(run, user_id, search_id, events)
 
 
 def cancel(user_id: str, search_id: str) -> SearchSummary:

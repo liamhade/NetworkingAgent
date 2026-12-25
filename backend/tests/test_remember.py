@@ -89,7 +89,7 @@ def test_non_pdf_and_unreadable_are_not_saved() -> None:
         raise resume.ResumeError("unreadable")
 
     resume_parse = resume.parse_resume
-    resume.parse_resume = bad
+    resume.parse_resume = bad  # ty: ignore[invalid-assignment]
     try:
         assert upload("a.pdf", b"garbage").status_code == 422
     finally:

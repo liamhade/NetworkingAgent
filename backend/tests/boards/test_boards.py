@@ -27,6 +27,7 @@ from pipeline.state import (
     CompileNotes,
     ConservationJobQuery,
     JobRanking,
+    PipelineState,
     SearchPlan,
     UsajobsQuery,
 )
@@ -330,7 +331,7 @@ def test_disabled_boards_are_never_queried_even_if_the_llm_plans_them(
     sources.ats_boards = [ats_board("acme")]
     request = request_with(**off("builtin_nyc", "conservation", "usajobs", "google"))
     # Straight to find_jobs: even without cap_plan, the node must not query them.
-    state = {"request": request, "plan": everything_plan(), "trace": []}
+    state: PipelineState = {"request": request, "plan": everything_plan(), "trace": []}
     update = steps.find_jobs_node(state)
     called = {c for c, _ in sources.calls}
     assert called == {"ats_boards", "ats_jobs"}
@@ -464,7 +465,7 @@ def test_usajobs_limit_applies(monkeypatch) -> None:
 ATS_PLAN = plan(builtin_jobs=[], ats_jobs=[AtsJobQuery(keywords="data analyst", location="NYC")])
 
 
-def ats_state(request: SearchRequest) -> dict:
+def ats_state(request: SearchRequest) -> PipelineState:
     return {"request": request, "plan": ATS_PLAN, "trace": []}
 
 

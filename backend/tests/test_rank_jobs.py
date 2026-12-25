@@ -28,7 +28,7 @@ def posting(i: int, company: str = "Ramp", **fields) -> JobPosting:
         "company": company,
         "requirements": "SQL. " * 400,
     }
-    return JobPosting(**(base | fields))
+    return JobPosting.model_validate(base | fields)
 
 
 def rank(job_id: str, score: int, **fields) -> JobRank:
@@ -41,7 +41,7 @@ def rank(job_id: str, score: int, **fields) -> JobRank:
         "years_required": "",
         "company": "",
     }
-    return JobRank(**(base | fields))
+    return JobRank.model_validate(base | fields)
 
 
 def keywords(company: str, *words: str) -> CompanyKeywords:
@@ -195,7 +195,9 @@ def test_graph_runs_filter_between_find_jobs_and_rank_jobs(scripted_model, sourc
 def test_max_jobs_limits_the_results(scripted_model, sources) -> None:
     ranked = ranking(*[(c, 0, [(f"j{i + 1}", 90 - i)]) for i, c in enumerate(COMPANIES)])
     events = list(pipeline.run_search(REQUEST, llm=scripted_model(structured=answers(ranked))))
-    assert [c.name for c in events[-1].data.companies] == COMPANIES[:3]
+    result = events[-1]
+    assert isinstance(result, ResultEvent)
+    assert [c.name for c in result.data.companies] == COMPANIES[:3]
 
 
 def test_rank_jobs_runs_on_its_own_model(scripted_model, sources) -> None:

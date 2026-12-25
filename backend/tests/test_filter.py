@@ -5,7 +5,7 @@ from pipeline_fakes import REQUEST, FakeSources, plan
 
 import config
 from pipeline import steps
-from pipeline.state import Job, JobPosting
+from pipeline.state import Job, JobPosting, PipelineState
 from read_page import PageResult
 
 
@@ -175,7 +175,7 @@ def test_listed_companies_with_only_too_senior_postings_are_empty_results_too(
 
     FakeSources(monkeypatch)
     jobs = [job(1, years_required="9+ years")]
-    state = {
+    state: PipelineState = {
         "request": REQUEST,
         "plan": plan(),
         "jobs": jobs,

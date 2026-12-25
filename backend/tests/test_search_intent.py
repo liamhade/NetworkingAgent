@@ -219,14 +219,14 @@ def test_the_ranker_must_score_goal_and_background_apart() -> None:
 
 def test_cards_say_what_the_employer_does() -> None:
     base = job(1, "Data Engineer", company="Acme").model_dump()
-    described = JobPosting(
-        **base | {"description": "Acme maps the immune system. " * 30},
-        requirements="Requirements: SQL",
+    described = JobPosting.model_validate(
+        base
+        | {"description": "Acme maps the immune system. " * 30, "requirements": "Requirements: SQL"}
     )
     card = json.loads(steps.job_card(described))
     assert card["about"].startswith("Acme maps the immune system") and len(card["about"]) <= 220
     # Nothing is repeated when the text opens with the requirements.
-    same = JobPosting(
-        **base | {"description": "Requirements: SQL"}, requirements="Requirements: SQL"
+    same = JobPosting.model_validate(
+        base | {"description": "Requirements: SQL", "requirements": "Requirements: SQL"}
     )
     assert "about" not in json.loads(steps.job_card(same))

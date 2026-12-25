@@ -42,7 +42,7 @@ class ScriptedChatModel(BaseChatModel):
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedChatModel":
         return self
 
-    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):
+    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):  # ty: ignore[incompatible-method-override]
         def run(messages: Any) -> Any:
             self.structured_calls.append({"schema": schema, "kwargs": kwargs, "input": messages})
             answer = self.structured

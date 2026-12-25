@@ -7,6 +7,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from search_helpers import replay, saved_search
 
 import pipeline
 import search_runs
@@ -45,13 +46,13 @@ def test_search_keeps_running_without_any_client(monkeypatch: pytest.MonkeyPatch
     search_runs.start("TEST_USER", REQUEST, "a" * 32)  # Nobody is listening to it.
     assert reported.wait(5)
 
-    wait_for(lambda: history.get_search("TEST_USER", "a" * 32).messages == ["Finding jobs"])
+    wait_for(lambda: saved_search("TEST_USER", "a" * 32).messages == ["Finding jobs"])
     [entry] = history.list_searches("TEST_USER")
     assert (entry.id, entry.status) == ("a" * 32, "running")
 
     release.set()
-    wait_for(lambda: history.get_search("TEST_USER", "a" * 32).status == "done")
-    assert history.get_search("TEST_USER", "a" * 32).results == RESULTS
+    wait_for(lambda: saved_search("TEST_USER", "a" * 32).status == "done")
+    assert saved_search("TEST_USER", "a" * 32).results == RESULTS
 
 
 def test_attach_follows_a_running_search_then_replays_it_when_done(
@@ -66,8 +67,8 @@ def test_attach_follows_a_running_search_then_replays_it_when_done(
     live = [event for event in stream if event is not None]
     assert [event.type for event in live] == ["started", "status", "result", "saved"]
 
-    wait_for(lambda: history.get_search("TEST_USER", "b" * 32).status == "done")
-    replayed = list(search_runs.attach("TEST_USER", "b" * 32) or [])
+    wait_for(lambda: saved_search("TEST_USER", "b" * 32).status == "done")
+    replayed = replay("TEST_USER", "b" * 32)
     assert [event.type for event in replayed] == ["started", "status", "result", "saved"]
     assert replayed[2] == live[2]  # The same results.
 
@@ -81,10 +82,12 @@ def test_failed_search_is_replayed_as_an_error(monkeypatch: pytest.MonkeyPatch) 
     release, _ = gated_pipeline(monkeypatch, outcome=ErrorEvent(message="No jobs found."))
     search_runs.start("TEST_USER", REQUEST, "d" * 32)
     release.set()
-    wait_for(lambda: history.get_search("TEST_USER", "d" * 32).status == "error")
-    events = list(search_runs.attach("TEST_USER", "d" * 32) or [])
+    wait_for(lambda: saved_search("TEST_USER", "d" * 32).status == "error")
+    events = replay("TEST_USER", "d" * 32)
     assert [event.type for event in events] == ["started", "status", "error"]
-    assert events[-1].message == "No jobs found."
+    error = events[-1]
+    assert isinstance(error, ErrorEvent)
+    assert error.message == "No jobs found."
 
 
 def test_endpoints_show_a_running_search_and_its_progress(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -92,7 +95,7 @@ def test_endpoints_show_a_running_search_and_its_progress(monkeypatch: pytest.Mo
     release, reported = gated_pipeline(monkeypatch)
     search_runs.start("TEST_USER", REQUEST, "e" * 32)
     reported.wait(5)
-    wait_for(lambda: history.get_search("TEST_USER", "e" * 32).messages)
+    wait_for(lambda: saved_search("TEST_USER", "e" * 32).messages)
 
     [entry] = client.get("/api/searches").json()
     assert (entry["id"], entry["status"], entry["title"]) == (
@@ -106,7 +109,7 @@ def test_endpoints_show_a_running_search_and_its_progress(monkeypatch: pytest.Mo
     assert client.get("/api/entities/companies").json() == []
 
     release.set()
-    wait_for(lambda: history.get_search("TEST_USER", "e" * 32).status == "done")
+    wait_for(lambda: saved_search("TEST_USER", "e" * 32).status == "done")
     with client.stream("GET", f"/api/searches/{'e' * 32}/events") as response:
         events = [
             json.loads(line.removeprefix("data: "))
@@ -129,9 +132,9 @@ def test_stale_running_searches_are_marked_interrupted_on_startup() -> None:
     with TestClient(server.app):  # Startup runs the lifespan.
         pass
 
-    stale = history.get_search("TEST_USER", "f" * 32)
+    stale = saved_search("TEST_USER", "f" * 32)
     assert stale.status == "error"
     assert stale.error == history.INTERRUPTED_MESSAGE
-    assert history.get_search("OTHER_USER", done.id).status == "done"
-    events = list(search_runs.attach("TEST_USER", "f" * 32) or [])
+    assert saved_search("OTHER_USER", done.id).status == "done"
+    events = replay("TEST_USER", "f" * 32)
     assert events[-1].type == "error"

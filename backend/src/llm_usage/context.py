@@ -7,10 +7,10 @@ step inside one dedicated `contextvars.Context`.
 """
 
 import contextvars
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import TypeVar
+from typing import TypeVar, cast
 
 T = TypeVar("T")
 
@@ -44,7 +44,7 @@ def usage_context(
     request_id: str | None = None,
     search_id: str | None = None,
     purpose: str | None = None,
-) -> Iterator[UsageContext]:
+) -> Generator[UsageContext]:
     """Set (and afterwards restore) the usage context; unset fields are inherited."""
     token = _current.set(
         _merged(user_id=user_id, request_id=request_id, search_id=search_id, purpose=purpose)
@@ -72,4 +72,4 @@ def bind_context(
         item = ctx.run(next, iterator, sentinel)
         if item is sentinel:
             return
-        yield item  # type: ignore[misc]
+        yield cast(T, item)

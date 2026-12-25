@@ -92,7 +92,7 @@ class UsageChatModel(BaseChatModel):
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "UsageChatModel":
         return self
 
-    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):
+    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):  # ty: ignore[incompatible-method-override]
         # Like the real thing: one model call, then a parser. `structured` may be a dict
         # with one answer per schema.
         answer = self.structured
@@ -348,7 +348,7 @@ def test_get_llm_attaches_usage_handler(monkeypatch) -> None:
     llm.get_llm.cache_clear()
     try:
         model = llm.get_llm("anthropic:claude-haiku-5-5")
-        assert usage_handler in model.callbacks
+        assert isinstance(model.callbacks, list) and usage_handler in model.callbacks
     finally:
         llm.get_llm.cache_clear()
 

@@ -5,6 +5,7 @@ next tick (or the next server process) carries on from there.
 """
 
 import logging
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 
 from pydantic import ValidationError
@@ -42,28 +43,45 @@ def may_run(user: accounts.User) -> bool:
     return access.status_of(user.id, user.display_name) == "approved"
 
 
-def tick(now: datetime) -> None:
-    """One pass over every user's digests. One failing digest never stops the others."""
-    waiting: list[tuple[accounts.User, Digest]] = []
-    searching = False
+def _advance_safely(user: accounts.User, digest: Digest, now: datetime) -> Digest | None:
+    """`_advance`, with a failure recorded on the digest instead of raised."""
+    try:
+        return _advance(user, digest, now)
+    except Exception:  # noqa: BLE001
+        log.exception("Digest %s failed", digest.id)
+        return _finish(user.id, digest.id, now, "failed", "Something went wrong.")
+
+
+def _all_digests() -> Iterator[tuple[accounts.User, Digest]]:
     for user in accounts.list_users():
         for digest in store.list_digests(user.id):
-            try:
-                current = _advance(user, digest, now)
-            except Exception:  # noqa: BLE001
-                log.exception("Digest %s failed", digest.id)
-                current = _finish(user.id, digest.id, now, "failed", "Something went wrong.")
-            if current is None or current.run is None:
-                continue
-            if current.run.search_id is None:
-                if current.run.retry_at is None or current.run.retry_at <= now:
-                    waiting.append((user, current))
-            elif current.run.email_attempts == 0:
-                searching = True
+            yield user, digest
+
+
+def _advance_all(now: datetime) -> tuple[list[tuple[accounts.User, Digest, datetime]], bool]:
+    """Advance every digest. Returns those waiting to search (with when their run began)
+    and whether a digest search is under way."""
+    waiting: list[tuple[accounts.User, Digest, datetime]] = []
+    searching = False
+    for user, digest in _all_digests():
+        current = _advance_safely(user, digest, now)
+        if current is None or current.run is None:
+            continue
+        if current.run.search_id is None:
+            if current.run.retry_at is None or current.run.retry_at <= now:
+                waiting.append((user, current, current.run.started_at))
+        elif current.run.email_attempts == 0:
+            searching = True
+    return waiting, searching
+
+
+def tick(now: datetime) -> None:
+    """One pass over every user's digests. One failing digest never stops the others."""
+    waiting, searching = _advance_all(now)
     # One digest search at a time, longest-waiting first, so the site stays usable.
     if searching or not waiting:
         return
-    user, digest = min(waiting, key=lambda item: item[1].run.started_at)  # type: ignore[union-attr]
+    user, digest, _ = min(waiting, key=lambda item: item[2])
     try:
         _start_search(user, digest, now)
     except Exception:  # noqa: BLE001

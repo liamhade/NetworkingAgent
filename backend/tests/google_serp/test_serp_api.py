@@ -1,6 +1,9 @@
 """google_serp.api: SERP API clients, offline (HTTP is faked)."""
 
+from typing import cast
+
 import pytest
+import requests
 
 import google_serp
 import tools
@@ -67,9 +70,14 @@ class FakeHttp:
         return self.response
 
 
+def as_session(fake: FakeHttp) -> requests.Session:
+    """`fake` in the client's `session` slot: it has the two methods the clients call."""
+    return cast(requests.Session, fake)
+
+
 def test_serper_parses_urls_titles_and_metadata():
     http = FakeHttp(FakeResponse(200, SERPER_PAGE))
-    response = api.SerperClient("k", session=http).search("playwright python")
+    response = api.SerperClient("k", session=as_session(http)).search("playwright python")
 
     assert http.calls[0]["headers"] == {"X-API-KEY": "k"}
     assert http.calls[0]["json"]["q"] == "playwright python"
@@ -87,7 +95,7 @@ def test_serper_parses_urls_titles_and_metadata():
 
 def test_serpapi_parses_results():
     http = FakeHttp(FakeResponse(200, SERPAPI_PAGE))
-    response = api.SerpApiClient("k", session=http).search("playwright python")
+    response = api.SerpApiClient("k", session=as_session(http)).search("playwright python")
 
     assert http.calls[0]["params"]["engine"] == "google"
     (r,) = response.results
@@ -100,7 +108,7 @@ def test_serpapi_parses_results():
 
 def test_serpapi_no_results_is_empty_not_an_error():
     payload = {"error": "Google hasn't returned any results for this query."}
-    client = api.SerpApiClient("k", session=FakeHttp(FakeResponse(200, payload)))
+    client = api.SerpApiClient("k", session=as_session(FakeHttp(FakeResponse(200, payload))))
     assert client.search("zzzz").results == []
 
 
@@ -110,7 +118,7 @@ def test_serpapi_no_results_is_empty_not_an_error():
 )
 def test_bad_responses_raise(response):
     with pytest.raises(api.SerpApiError):
-        api.SerperClient("k", session=FakeHttp(response)).search("q")
+        api.SerperClient("k", session=as_session(FakeHttp(response))).search("q")
 
 
 def test_client_from_env(monkeypatch: pytest.MonkeyPatch):
@@ -127,7 +135,9 @@ def test_worker_uses_api_and_never_starts_chrome(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(google_serp, "GoogleSerpSession", no_browser)
     http = FakeHttp(FakeResponse(200, SERPER_PAGE))
-    worker = tools._GoogleWorker(cache_ttl=60, client=api.SerperClient("k", session=http))
+    worker = tools._GoogleWorker(
+        cache_ttl=60, client=api.SerperClient("k", session=as_session(http))
+    )
     try:
         first = worker.search("playwright python", resolve_urls=True)
         again = worker.search("playwright python", resolve_urls=True)
