@@ -23,6 +23,8 @@
 
 ## Done
 
+- [x] (**live search runs**) Run the real search pipeline from the codebase and read the results by hand, without the deployed app. See `backend/tests/live/README.md`.
+
 - [x] (**search for what the user wants**) The search criteria decide which jobs are found and ranked first; the background only checks the requirements. A resume no longer overwrites what the user is looking for. See PR #6.
 
 - [x] (**scheduled email digests**) Users schedule a saved search (daily, weekly, monthly or a custom interval) and get the new jobs and people to connect with by email.

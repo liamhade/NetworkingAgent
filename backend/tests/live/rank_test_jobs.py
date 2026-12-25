@@ -1,9 +1,9 @@
 """Do the LLM steps follow what the user asked for? Old and new prompts on the same jobs.
 
-Usage (repo root, backend venv, ANTHROPIC_KEY in `.env`):
+Usage (from `backend/`, its venv, ANTHROPIC_KEY in `.env`):
 
-    git worktree add ../agent-before ed1fa7c
-    python research/search_intent/compare.py --before ../agent-before/backend/src
+    git worktree add ../../agent-main origin/main
+    python tests/live/rank_test_jobs.py --before ../../agent-main/backend/src
 
 Runs the real `plan` and `rank_jobs` steps of both versions for one background (a junior
 software engineer) and four goals: three away from it, and one close to it
@@ -26,15 +26,9 @@ import tempfile
 from pathlib import Path
 
 from dotenv import dotenv_values
+from scenarios import BACKGROUND
 
-ROOT = Path(__file__).resolve().parents[2]
-BACKGROUND = (
-    "I am a Software Engineer since November 2025. I built an agentic chat interface with "
-    "LangGraph and self-hosted LLMs and sped up a BOM calculation with a graph data structure. "
-    "Before that I was a research technician in a university biology lab, where I wrote a Python "
-    "module for sequencing bias analysis. Skills: Python, pandas, C++, React, TypeScript, AWS, "
-    "Docker, RAG. BA in Computer Science, June 2025."
-)
+ROOT = Path(__file__).resolve().parents[3]
 OTHER = [
     ("Software Engineer", "Rentwise builds payment software for landlords."),
     ("Data Engineer", "Adloop runs an advertising marketplace."),
@@ -44,9 +38,7 @@ OTHER = [
     ("Python Developer", "Quantbase sells market data to hedge funds."),
     ("Data Engineer I", "Mediagrid measures TV audiences."),
 ]
-OTHER_NEEDS = (
-    "Requirements: 1+ years with Python, React or AWS. LLM or RAG experience is a plus."
-)
+OTHER_NEEDS = "Requirements: 1+ years with Python, React or AWS. LLM or RAG experience is a plus."
 GOALS = {
     "agents": (
         "Software engineering roles building AI agents, or data engineering at life science "
@@ -119,8 +111,7 @@ def pool(goal: str) -> list[dict]:
         for i, (title, needs) in enumerate(wanted)
     ]
     rows += [
-        (f"other{i}", OTHER[i % 7][0], OTHER[i % 7][1], OTHER_NEEDS)
-        for i in range(2 * len(OTHER))
+        (f"other{i}", OTHER[i % 7][0], OTHER[i % 7][1], OTHER_NEEDS) for i in range(2 * len(OTHER))
     ]
     # Interleaved, so the order on the cards gives nothing away.
     rows = sorted(rows, key=lambda row: row[0][::-1])
@@ -151,9 +142,7 @@ def run_version(src: str, runs: int) -> list[dict]:
 
     out = []
     for name, (goal, _, _) in GOALS.items():
-        request = SearchRequest(
-            background=BACKGROUND, looking_for=goal, location="New York, NY"
-        )
+        request = SearchRequest(background=BACKGROUND, looking_for=goal, location="New York, NY")
         for _ in range(runs):
             planned = steps.plan_node({"request": request, "trace": []}, get_llm())
             if "plan" not in planned:
@@ -169,9 +158,7 @@ def run_version(src: str, runs: int) -> list[dict]:
             if update["trace"][0].error:
                 sys.exit(update["trace"][0].error)
             ranked = [(r.job.url.rsplit("/", 1)[1], r.score) for r in update["ranked"]]
-            out.append(
-                {"goal": name, "roles": planned["plan"].role_titles, "ranked": ranked}
-            )
+            out.append({"goal": name, "roles": planned["plan"].role_titles, "ranked": ranked})
     return out
 
 
@@ -179,13 +166,9 @@ def row(version: str, result: dict) -> str:
     ranked = result["ranked"]
     hits = sum(kind.startswith("wanted") for kind, _ in ranked[:4])
     others = sum(kind.startswith("other") for kind, _ in ranked)
-    senior = max(
-        (score for kind, score in ranked if kind.startswith("senior")), default="-"
-    )
+    senior = max((score for kind, score in ranked if kind.startswith("senior")), default="-")
     roles = "; ".join(result["roles"])
-    return (
-        f"| {result['goal']} | {version} | {roles} | {hits}/4 | {others} | {senior} |"
-    )
+    return f"| {result['goal']} | {version} | {roles} | {hits}/4 | {others} | {senior} |"
 
 
 def main() -> None:
@@ -206,15 +189,11 @@ def main() -> None:
         os.environ | keys,
         LLM_USAGE_LOG=str(Path(tempfile.gettempdir()) / "search_intent.csv"),
     )
-    print(
-        "| Goal | Version | Planned roles | Wanted in top 4 | Background-only | Too senior |"
-    )
+    print("| Goal | Version | Planned roles | Wanted in top 4 | Background-only | Too senior |")
     print("|---|---|---|---|---|---|")
     for version, src in versions.items():
         command = [sys.executable, __file__, "--worker", src, "--runs", str(args.runs)]
-        done = subprocess.run(
-            command, env=env, capture_output=True, text=True, check=False
-        )
+        done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
         line = next((x for x in done.stdout.splitlines() if x.startswith("RESULT")), "")
         if not line:
             sys.exit(f"{version} failed: {done.stderr[-600:]}")
