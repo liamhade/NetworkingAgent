@@ -169,20 +169,45 @@ def test_the_plan_is_about_the_goal_and_keeps_its_terms() -> None:
     assert capped.goal_terms[0] == "LLM" and len(capped.goal_terms) == 8
 
 
-def test_a_specific_board_search_is_not_narrowed_by_category_or_filled_with_directors() -> None:
-    def query(search: str) -> BuiltinJobQuery:
-        return BuiltinJobQuery(
-            search=search, category="data-analytics", experience_levels=[], remote_preferences=[]
-        )
-
-    planned = plan(
-        seniority="entry level", builtin_jobs=[query("bioinformatics"), query("data analyst")]
+def board_query(search: str, category: str | None = None) -> BuiltinJobQuery:
+    return BuiltinJobQuery(
+        search=search, category=category, experience_levels=[], remote_preferences=[]
     )
-    specific, broad = cap_plan(planned, REQUEST).builtin_jobs
-    assert (specific.category, broad.category) == (None, "data-analytics")
-    assert specific.experience_levels == ["entry-level", "junior"]
+
+
+@pytest.mark.parametrize(
+    ("search", "category", "kept"),
+    [
+        ("bioinformatics", "data-analytics", False),  # hid most bioinformatics jobs live
+        ("product manager", "product-management", True),  # finds other work without it
+        ("software engineer", "engineering", True),
+    ],
+)
+def test_a_board_category_stays_only_when_it_fits_the_phrase(search, category, kept) -> None:
+    planned = plan(role_titles=[search], builtin_jobs=[board_query(search, category)])
+    query = cap_plan(planned, REQUEST).builtin_jobs[0]
+    assert (query.category is not None) is kept
+
+
+def test_a_beginner_never_searches_every_level() -> None:
+    planned = plan(seniority="entry level", builtin_jobs=[board_query("biologist")])
+    assert cap_plan(planned, REQUEST).builtin_jobs[0].experience_levels == ["entry-level", "junior"]
     senior = planned.model_copy(update={"seniority": "senior"})
     assert cap_plan(senior, REQUEST).builtin_jobs[0].experience_levels == []
+
+
+def test_every_planned_title_gets_a_board_search() -> None:
+    titles = ["Product Manager", "Associate Product Manager"]
+    one = plan(role_titles=titles, builtin_jobs=[board_query("product manager")])
+    searches = [q.search for q in cap_plan(one, REQUEST).builtin_jobs]
+    assert searches == ["product manager", "Associate Product Manager"]
+    bio = plan(
+        role_titles=["Bioinformatics Scientist", "Computational Biologist"],
+        builtin_jobs=[board_query("bioinformatics")],
+    )
+    assert cap_plan(bio, REQUEST).builtin_jobs[1].search == "Computational Biologist"
+    none = plan(role_titles=titles, builtin_jobs=[])
+    assert cap_plan(none, REQUEST).builtin_jobs == []  # the plan skipped this board
 
 
 def test_the_ranker_must_score_goal_and_background_apart() -> None:

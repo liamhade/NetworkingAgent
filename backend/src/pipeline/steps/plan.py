@@ -93,7 +93,7 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
                 : prompts.max_role_titles(roles)
             ],
             "goal_terms": [t.strip() for t in plan.goal_terms if t.strip()][:MAX_GOAL_TERMS],
-            "builtin_jobs": [_widen(q, plan.seniority) for q in plan.builtin_jobs[:max_jobs]],
+            "builtin_jobs": builtin_searches(plan, max_jobs),
             "builtin_companies": plan.builtin_companies[:1],
             "conservation_jobs": plan.conservation_jobs[:max_jobs],
             "usajobs": [q for q in plan.usajobs if _usajobs_wanted(q)][:max_usajobs],
@@ -126,16 +126,38 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
     return plan
 
 
+def _names_category(query: BuiltinJobQuery) -> bool:
+    """True when the phrase itself says the category: "product manager" in product-management."""
+    words = set(query.search.lower().split())
+    return query.category is not None and bool(words & set(query.category.value.split("-")))
+
+
 def _widen(query: BuiltinJobQuery, seniority: str) -> BuiltinJobQuery:
-    """The query without a category when its phrase is specific (BuiltIn files "bioinformatics"
-    jobs under several, so any one hides most of them), and with the user's level when they
-    are starting out (else directors fill the results)."""
+    """The query without a category that a specific phrase doesn't name (BuiltIn files
+    "bioinformatics" jobs under several, so any one hides most of them), and with the user's
+    level when they are starting out (else directors fill the results)."""
     updates: dict = {}
-    if query.search.strip() and not is_generic(query.search):
+    if query.search.strip() and not is_generic(query.search) and not _names_category(query):
         updates["category"] = None
     if not query.experience_levels and re.search(r"\b(entry|junior)\b", seniority, re.I):
         updates["experience_levels"] = ["entry-level", "junior"]
     return query.model_copy(update=updates)
+
+
+def builtin_searches(plan: SearchPlan, limit: int) -> list[BuiltinJobQuery]:
+    """The planned BuiltInNYC searches, plus one for each planned role title that has none:
+    the LLM sometimes plans a single search, and each returns only a page of jobs."""
+    queries = plan.builtin_jobs[:limit]
+    if queries:
+        searched = {q.search.strip().lower() for q in queries}
+        missing = [t.strip() for t in plan.role_titles if t.strip().lower() not in searched - {""}]
+        # Titles no search covers yet come first ("bioinformatics" covers "Bioinformatics Scientist").
+        missing.sort(key=lambda t: any(set(s.split()) <= set(t.lower().split()) for s in searched))
+        room = min(limit, len(plan.role_titles)) - len(queries)
+        queries = queries + [
+            queries[0].model_copy(update={"search": title}) for title in missing[: max(0, room)]
+        ]
+    return [_widen(q, plan.seniority) for q in queries]
 
 
 def _any_level(query: T) -> T:

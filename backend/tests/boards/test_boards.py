@@ -569,7 +569,9 @@ def test_full_pipeline_with_a_trimmed_config_still_ranks_and_compiles(
     assert isinstance(events[-1], ResultEvent)
     # The LLM ranked the (fewer) gathered jobs; ranking and ordering stay with the pipeline.
     assert ("google_search", "x") not in sources.calls
-    assert len([s for s in trace_of(events) if s.source == "builtin_jobs"]) == 1
+    # The first search fills the board's limit, so the one for the second title is skipped.
+    first, second = [s for s in trace_of(events) if s.source == "builtin_jobs"]
+    assert first.note == "3 new" and second.note.startswith("skipped")
 
 
 @pytest.mark.real_board_defaults
