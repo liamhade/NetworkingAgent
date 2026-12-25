@@ -11,9 +11,11 @@ from pipeline_fakes import REQUEST, plan
 import prompts
 from pipeline import steps
 from pipeline.state import Job, JobPosting, JobRank, JobRanking, SearchPlan
-from pipeline.steps.filter import filter_jobs, goal_hits
+from pipeline.steps.filter import filter_jobs
+from pipeline.steps.listing_pages import is_listing_page, without_listing_pages
 from pipeline.steps.plan import cap_plan
 from pipeline.steps.rank import combined_score
+from pipeline.steps.shortlist import goal_hits, order_jobs
 from schemas import SearchRequest
 
 BIO = SearchRequest(
@@ -78,6 +80,14 @@ def test_off_goal_jobs_stay_at_the_bottom_when_little_else_was_found() -> None:
     assert [(r.job.id, r.score) for r in ranked] == [("j1", 72), ("j4", 30)]
 
 
+def test_jobs_out_of_reach_are_left_out_when_enough_others_remain() -> None:
+    wanted = [verdict(1, 90, 60), verdict(2, 80, 70), verdict(3, 70, 70)]
+    _, _, dropped = rank(*wanted, verdict(4, 95, 10))
+    assert dropped == ["j4: out of reach"]
+    ranked, _, _ = rank(verdict(1, 90, 60), verdict(4, 95, 10))
+    assert [r.job.id for r in ranked] == ["j1", "j4"]
+
+
 # --- the shortlist -------------------------------------------------------------------
 
 
@@ -109,6 +119,36 @@ def test_jobs_the_user_asked_for_survive_the_cut() -> None:
     assert kept[0].id == "j99"
     without, _ = filter_jobs([*noise, wanted], BIO, roles, "", 3)
     assert "j99" not in [j.id for j in without]
+
+
+def test_ai_counts_in_titles_and_senior_titles_go_last_for_a_junior() -> None:
+    # From a live run: "Data Engineer" was kept over "Applied AI Engineer".
+    titles = ["Data Engineer", "Lead AI Engineer", "Applied AI Engineer"]
+    jobs = [job(i, title) for i, title in enumerate(titles)]
+    roles, terms = ["AI Engineer", "Data Engineer"], ["AI agents", "data engineering"]
+    junior = [j.title for j in order_jobs(jobs, roles, terms, years=1)]
+    assert junior == ["Applied AI Engineer", "Data Engineer", "Lead AI Engineer"]
+    assert [j.title for j in order_jobs(jobs, roles, terms, years=8)][-1] == "Data Engineer"
+
+
+@pytest.mark.parametrize(
+    ("url", "title", "listing"),
+    [
+        ("https://www.indeed.com/q-museum-educator-jobs.html", "Museum educator jobs", True),
+        ("https://www.indeed.com/viewjob?jk=1", "Museum Educator", False),
+        ("https://www.ziprecruiter.com/Jobs/Science-Museum/--in-New-York", "Science", True),
+        ("https://www.ziprecruiter.com/c/AMNH/Job/Educator/-in-New-York?jid=1", "Educator", False),
+        ("https://www.linkedin.com/jobs/museum-educator-jobs-new-york", "Museum Educator", True),
+        ("https://www.linkedin.com/jobs/view/123", "Museum Educator", False),
+        ("https://jobs.example.com/x", "Now Hiring: 700 Science Museum Educator Jobs", True),
+        ("https://amnh.org/careers/12", "Life Science Educator", False),
+    ],
+)
+def test_listing_pages_from_google(url: str, title: str, listing: bool) -> None:
+    page = Job(id="j1", source="google_search", title=title, url=url)
+    assert is_listing_page(page) is listing
+    assert not is_listing_page(page.model_copy(update={"source": "builtin_jobs"}))
+    assert without_listing_pages([page]) == [page]  # nothing else was found
 
 
 # --- what the LLM is told ------------------------------------------------------------

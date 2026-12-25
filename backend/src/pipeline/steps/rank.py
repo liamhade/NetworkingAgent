@@ -47,7 +47,10 @@ GOAL_WEIGHT = 0.6
 WEAK_SCORE = 40
 """A side at or below this is a mismatch, and then the job scores no more than that side."""
 MIN_ON_GOAL_JOBS = 3
-"""Jobs that aren't what the user asked for are left out when at least this many are."""
+"""Jobs that aren't what the user asked for, or are out of their reach, are left out when at
+least this many others remain."""
+OUT_OF_REACH = 25
+"""A `background_fit` at or below this is a job they can't get (a required PhD, 10+ years)."""
 
 
 def combined_score(goal_match: int, background_fit: int) -> int:
@@ -136,8 +139,9 @@ def validate_ranking(
 
     With `targets`, jobs the ranker says are not similar to the target roles and jobs at other
     companies are dropped first, so they never take a place from one that fits. Without them,
-    jobs that aren't what the user asked for (`goal_match` at most `WEAK_SCORE`) are dropped
-    when enough others are left."""
+    jobs that aren't what the user asked for (`goal_match` at most `WEAK_SCORE`) or are out of
+    their reach (`background_fit` at most `OUT_OF_REACH`) are dropped when enough others are
+    left."""
     by_id = {j.id: j for j in jobs}
     picked: dict[str, tuple[int, int, JobRank]] = {}
     dropped: list[str] = []
@@ -153,11 +157,15 @@ def validate_ranking(
             score = combined_score(entry.goal_match, entry.background_fit)
             picked[job_id] = (score, position, entry)
     if not targets:
-        off_goal = [i for i, (_, _, e) in picked.items() if e.goal_match <= WEAK_SCORE]
-        if len(picked) - len(off_goal) >= MIN_ON_GOAL_JOBS:
-            for job_id in off_goal:
+        unfit = {
+            i: "not what the user is looking for" if e.goal_match <= WEAK_SCORE else "out of reach"
+            for i, (_, _, e) in picked.items()
+            if e.goal_match <= WEAK_SCORE or e.background_fit <= OUT_OF_REACH
+        }
+        if len(picked) - len(unfit) >= MIN_ON_GOAL_JOBS:
+            for job_id, reason in unfit.items():
                 del picked[job_id]
-                dropped.append(f"{job_id}: not what the user is looking for")
+                dropped.append(f"{job_id}: {reason}")
     order = sorted(picked.values(), key=lambda item: (-item[0], item[1]))
     ranked: list[RankedJob] = []
     for score, _, entry in order[:max_jobs]:

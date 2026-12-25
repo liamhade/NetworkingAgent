@@ -40,7 +40,10 @@ PLAN_HEAD = (
     "Decide:\n"
     "- role_titles: 2-3 titles employers use for the jobs described in <looking_for>. Keep "
     'what makes the request specific: "bioinformatics roles in oncology" gives "Bioinformatics '
-    'Scientist" and "Computational Biologist", not "Software Engineer".\n'
+    'Scientist" and "Computational Biologist", not "Software Engineer". But a broad role they '
+    "name themselves stays one of the titles and one of the searches, next to its specialties: "
+    '"software engineering roles, particularly AI agents" gives "Software Engineer" and '
+    '"AI Engineer".\n'
     "- goal_terms: 3-8 words or short phrases that tell the jobs they asked for apart from "
     "other jobs: the field, function, technology or kind of employer, with close variants "
     '("bioinformatics", "computational biology", "immunology"). Leave out words that fit most '

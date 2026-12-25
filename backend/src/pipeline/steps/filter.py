@@ -1,12 +1,11 @@
 """The `filter` node: cheap code-only cuts before any posting is read or ranked.
 
-Drops duplicates, jobs far from the user and jobs that ask for far more experience than the
-user has; keeps the `config.RANK_MAX_JOBS` closest to what the user asked for (the plan's
-`goal_terms`, then its role titles, then the most recent); then completes
-those with `complete_jobs` (boards such as builtinnyc.com answer a burst of reads with HTTP
-429, so only jobs that survive are read) and drops, again, jobs whose real requirements turn
-out to be far above the user's level. Every cut is conservative: a job with an unknown
-location or experience is kept, and so is every remote job.
+Drops duplicates, pages that list many jobs, jobs far from the user and jobs that ask for far
+more experience than the user has; keeps the `config.RANK_MAX_JOBS` closest to what the user
+asked for (see `shortlist`); then completes those with `complete_jobs` (boards such as
+builtinnyc.com answer a burst of reads with HTTP 429, so only jobs that survive are read) and
+drops, again, jobs whose real requirements turn out to be far above the user's level. Every cut
+is conservative: a job with an unknown location or experience is kept, and so is every remote job.
 
 When the user named companies or roles, experience (and, with companies, location) only orders
 the jobs, and a job whose posting turns out to be another company's is dropped.
@@ -20,6 +19,8 @@ from pipeline.state import Job, JobPosting, PipelineState
 from pipeline.steps.background import user_years
 from pipeline.steps.common import name_key, plural, status, url_key
 from pipeline.steps.complete import complete_jobs
+from pipeline.steps.listing_pages import without_listing_pages
+from pipeline.steps.shortlist import goal_hits, order_jobs
 from pipeline.targets import Targets, nothing_found, title_matches
 from schemas import SearchRequest, SearchResults, TraceStep
 
@@ -28,7 +29,6 @@ FAR_YEARS = 4
 
 _STATE = re.compile(r",\s*([A-Z]{2})\b")
 _WORD = re.compile(r"[a-z]{2,}")
-_TERM = re.compile(r"[a-z0-9+#]+")
 _GENERIC = {
     "remote", "hybrid", "onsite", "site", "office", "in", "on", "or", "and", "the", "of", "area",
     "metro", "greater", "united", "states", "usa", "us", "anywhere", "nationwide", "north",
@@ -100,62 +100,6 @@ def dedupe(jobs: list[Job]) -> list[Job]:
     return kept
 
 
-_COMMON_TITLE_WORDS = {
-    "analyst", "associate", "data", "developer", "engineer", "engineering", "junior", "lead",
-    "manager", "officer", "scientist", "senior", "software", "specialist", "staff",
-}  # fmt: skip
-"""Title words shared by unrelated jobs: alone they don't show that a job is what was asked."""
-
-
-def _stem(word: str) -> str:
-    """Crude stem, matched as a prefix: "agents" -> "agent", "immunology" -> "immunolog"
-    (also "immunological"), "engineering" -> "engineer"."""
-    if len(word) > 6 and word.endswith("ing"):
-        return word[:-3]
-    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
-        return word[:-1]
-    return word[:-1] if len(word) > 6 and word.endswith("y") else word
-
-
-def _has(stem: str, words: list[str]) -> bool:
-    # Short words must match whole ("ai" is not the start of "aid"), plurals aside.
-    return any(
-        w == stem or w == stem + "s" or (len(stem) > 3 and w.startswith(stem)) for w in words
-    )
-
-
-def goal_hits(job: Job, goal_terms: list[str]) -> int:
-    """How strongly the listing shows what the user asked for: 2 for every goal term in the
-    title, 1 for one in the company, summary or level. Terms made only of common title words
-    are ignored."""
-    title = _TERM.findall(job.title.lower())
-    rest = _TERM.findall(f"{job.company} {job.summary} {job.level}".lower())
-    hits = 0
-    for term in dict.fromkeys(t.lower() for t in goal_terms):
-        words = _TERM.findall(term)
-        if not words or set(words) <= _COMMON_TITLE_WORDS:
-            continue
-        stems = [_stem(w) for w in words]
-        if all(_has(s, title) for s in stems):
-            hits += 2
-        elif all(_has(s, title + rest) for s in stems):
-            hits += 1
-    return hits
-
-
-def order_jobs(jobs: list[Job], role_titles: list[str], goal_terms: list[str]) -> list[Job]:
-    """The jobs that show the most of what the user asked for first, then the best title match
-    to the planned roles, then the most recent."""
-    words = {w for t in role_titles for w in _WORD.findall(t.lower()) if len(w) > 2}
-    by_date = sorted(jobs, key=lambda j: j.posted_at, reverse=True)
-
-    def closeness(job: Job) -> tuple[int, int]:
-        overlap = len(words & set(_WORD.findall(job.title.lower())))
-        return -goal_hits(job, goal_terms), -overlap
-
-    return sorted(by_date, key=closeness)
-
-
 def filter_jobs(
     jobs: list[Job],
     request: SearchRequest,
@@ -170,13 +114,15 @@ def filter_jobs(
         return _filter_targeted(jobs, request, role_titles, location, limit, terms)
     years = user_years(request)
     unique = dedupe(jobs)
-    near = [j for j in unique if not far_from(location, j.location)]
+    single = without_listing_pages(unique)
+    near = [j for j in single if not far_from(location, j.location)]
     fitting = [j for j in near if not too_senior(j, years)]
-    kept = order_jobs(fitting, role_titles, terms)[:limit]
+    kept = order_jobs(fitting, role_titles, terms, years)[:limit]
     counts = {
         "jobs": len(jobs),
         "duplicates": len(jobs) - len(unique),
-        "far_away": len(unique) - len(near),
+        "listing_pages": len(unique) - len(single),
+        "far_away": len(single) - len(near),
         "too_senior": len(near) - len(fitting),
         "over_limit": len(fitting) - len(kept),
     }
