@@ -23,6 +23,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<Phase>('checking')
   const [enabled, setEnabled] = useState(false)
   const [localDev, setLocalDev] = useState(false)
+  const [googleUrl, setGoogleUrl] = useState('')
   const [session, setSession] = useState(0)
 
   useEffect(() => {
@@ -31,6 +32,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       .then(async (config) => {
         setEnabled(config.enabled)
         setLocalDev(config.local_dev ?? false)
+        setGoogleUrl(config.google_url ?? '')
         if (!config.enabled) return setPhase('signed-in')
         setPhase(await currentPhase(controller.signal))
       })
@@ -77,7 +79,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     )
   }
   if (phase === 'signed-out') {
-    return <SignInPage localDev={localDev} onSignedIn={enter} />
+    return <SignInPage localDev={localDev} googleUrl={googleUrl} onSignedIn={enter} />
   }
   if (phase === 'no-access') return <AccessPage onApproved={enter} onSignOut={handleSignOut} />
   return (

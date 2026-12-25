@@ -18,10 +18,12 @@
 
 - [ ] (**Add sign-in so users can use accounts**) 
     - [x] Store account information on Supabase
-    - [ ] Support Google OAuth (I'll need to create the GCP project for this)
+    - [x] Support Google OAuth (I'll need to create the GCP project for this)
     - [x] Support username and password sign-in
 
 ## Done
+
+- [x] (**Google sign-in**) "Continue with Google" on the sign-in page, with the owner's approval still required (issue #8).
 
 - [x] (**request access from the site**) Anyone can create an account and sign in; unapproved users get a "Request access" button that emails the owner Confirm / Deny links through Resend (issue #9).
 

@@ -1,23 +1,39 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { signIn, signUp } from '@/api'
 import { BrandMark } from '@/components/brand-mark'
+import { GoogleButton } from '@/components/google-button'
 
 type Mode = 'sign-in' | 'sign-up'
 
 const MIN_PASSWORD = 8
 
+/** The `?signin_error=` codes `/api/auth/google/callback` returns with. */
+const GOOGLE_ERRORS: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled.',
+  expired: 'That Google sign-in expired. Please try again.',
+  unverified: 'Google hasn’t verified that email address, so it can’t be used to sign in.',
+  failed: 'Google sign-in didn’t work. Please try again.',
+}
+
+function googleError(): string {
+  const code = new URLSearchParams(window.location.search).get('signin_error')
+  return code ? (GOOGLE_ERRORS[code] ?? GOOGLE_ERRORS.failed) : ''
+}
+
 interface SignInPageProps {
   onSignedIn: () => void
   /** `LOCAL_DEV_MODE`: any email and password (even empty) sign in as TEST_USER. */
   localDev?: boolean
+  /** Where "Continue with Google" goes; empty hides the button. */
+  googleUrl?: string
 }
 
-/** Email + password sign-in and account creation. Access is asked for afterwards. */
-export function SignInPage({ onSignedIn, localDev = false }: SignInPageProps) {
+/** Sign-in and account creation, by password or Google. Access is asked for afterwards. */
+export function SignInPage({ onSignedIn, localDev = false, googleUrl = '' }: SignInPageProps) {
   const [mode, setMode] = useState<Mode>('sign-in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(googleError)
   const [busy, setBusy] = useState(false)
   const ids = { email: useId(), password: useId(), hint: useId() }
 
@@ -28,6 +44,14 @@ export function SignInPage({ onSignedIn, localDev = false }: SignInPageProps) {
       (email.trim() !== '' &&
         password !== '' &&
         (!creating || password.length >= MIN_PASSWORD)))
+
+  // Shown once: a reload shouldn't repeat it.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('signin_error')) return
+    url.searchParams.delete('signin_error')
+    window.history.replaceState(null, '', url)
+  }, [])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -106,6 +130,13 @@ export function SignInPage({ onSignedIn, localDev = false }: SignInPageProps) {
         <button className="btn pri auth-submit" type="submit" disabled={!canSubmit}>
           {busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}
         </button>
+
+        {!localDev && googleUrl && (
+          <>
+            <p className="auth-or">or</p>
+            <GoogleButton href={googleUrl} />
+          </>
+        )}
 
         {!localDev && (
           <p className="auth-switch">

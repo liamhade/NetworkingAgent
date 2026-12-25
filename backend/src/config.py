@@ -143,6 +143,13 @@ PERMISSION_REQUEST_RECIPIENT = os.environ.get("PERMISSION_REQUEST_RECIPIENT", ""
 """Who is emailed when someone requests access (sent through Resend). See
 `auth.access_requests`."""
 
+GCP_OAUTH_CLIENT_ID = os.environ.get("GCP_OAUTH_CLIENT_ID", "").strip()
+"""Google OAuth client for "Continue with Google". With the secret and `APP_BASE_URL` it turns
+the button on (see `auth.google`)."""
+
+GCP_OAUTH_SECRET = os.environ.get("GCP_OAUTH_SECRET", "").strip()
+"""The OAuth client's secret, backend only."""
+
 OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 """The owner's account email: always allowed in, and the only one that sees the Admin tab
 (the whitelist and every user's LLM usage). See `admin`."""

@@ -65,6 +65,31 @@ describe('SignInPage', () => {
   })
 })
 
+describe('Continue with Google', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('links to the server, only when configured', () => {
+    const { unmount } = render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull()
+    unmount()
+    render(<SignInPage onSignedIn={vi.fn()} googleUrl="https://x.test/api/auth/google/start" />)
+    const link = screen.getByRole('link', { name: 'Continue with Google' })
+    expect(link.getAttribute('href')).toBe('https://x.test/api/auth/google/start')
+  })
+
+  it('explains a failed attempt once, never echoing the URL', () => {
+    window.history.replaceState(null, '', '/?signin_error=cancelled')
+    const { unmount } = render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in was cancelled.')
+    expect(window.location.search).toBe('')
+    unmount()
+
+    window.history.replaceState(null, '', '/?signin_error=<b>call%20this%20number</b>')
+    render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in didn’t work.')
+  })
+})
+
 describe('AuthGate', () => {
   it('shows the app without accounts (development)', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ enabled: false })))

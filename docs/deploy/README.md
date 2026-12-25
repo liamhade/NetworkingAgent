@@ -16,6 +16,26 @@ One container serves the frontend and the API on one origin. Anyone can create a
 2. Email + password sign-in must stay enabled (it is by default). No email templates are
    needed: accounts are created already confirmed, and you decide who gets in.
 
+## Google sign-in (Google Cloud console)
+
+"Continue with Google" shows once `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_SECRET` and
+`APP_BASE_URL` are set ([plan](../google-sign-in/plan.md)). Supabase's own Google provider
+stays **off**.
+
+1. **APIs & Services -> OAuth consent screen:** user type *External*, app name, support email.
+   Only the `openid`, `email` and `profile` scopes are used. Set the publishing status to
+   **In production**; in *Testing*, only listed test users can sign in.
+2. **Credentials -> Create credentials -> OAuth client ID -> Web application**, with these
+   authorised redirect URIs (exact match):
+   - `https://www.enishi.network/api/auth/google/callback` (i.e. `{APP_BASE_URL}/api/auth/google/callback`)
+   - `http://localhost:3000/api/auth/google/callback` (local: also set
+     `APP_BASE_URL=http://localhost:3000` in `.env`, and open the app on that address)
+3. Copy the client ID and secret into the two variables.
+
+Google sign-in uses the Supabase account with the same email, or creates one, and still needs
+approval. The first time it reaches an account that isn't approved, that account's password is
+replaced, in case someone else had registered the address. Approved accounts keep theirs.
+
 ## Build and run locally
 
 ```powershell
@@ -95,12 +115,13 @@ Locally without Docker: `cd backend\src` then `..\.venv\Scripts\python.exe -m au
 | `SERPER_API_KEY` | yes | The Chrome fallback needs desktop Chrome, which the image doesn't have |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | yes | Accounts. Without all three, everyone is `TEST_USER` and no sign-in is asked for: never deploy like that |
 | `PERMISSION_REQUEST_RECIPIENT` | yes | Who is emailed when someone requests access. Unset: requests only show on the Admin tab |
+| `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_SECRET` | for Google | "Continue with Google" (see above). Unset: the button is hidden |
 | `OWNER_EMAIL` | yes | Your account email: always approved, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
 | `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | optional | Federal jobs board |
 | `APOLLO_API_KEY` | optional | **Get email** on people. The key must be allowed to call `api/v1/people/match` (or be a master key); lookups spend your Apollo credits |
 | `APOLLO_MAX_LOOKUPS_PER_DAY` | optional | Default `25` per user |
 | `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | yes | Access request emails and scheduled digests, both sent from `DIGEST_FROM_EMAIL`. Verify a domain at resend.com, then set the sender, e.g. `Enishi <digest@yourdomain.com>`. HTTPS API, so it works on Railway plans that block SMTP |
-| `APP_BASE_URL` | off Railway | Public address for links in emails (including Confirm / Deny). On Railway it defaults to `RAILWAY_PUBLIC_DOMAIN`; set it if you use a custom domain |
+| `APP_BASE_URL` | off Railway | Public address for links in emails (including Confirm / Deny) and Google's redirect. On Railway it defaults to `RAILWAY_PUBLIC_DOMAIN`; set it if you use a custom domain |
 | `MAX_CONCURRENT_SEARCHES` | recommended | Default 2: a 3rd simultaneous search gets "too many searches". Measured 2026-11-24: 5 at once took 70-90 s each (vs ~66 s alone), peaking at 229 MB RAM and 0.8 CPU core, so `5` fits a 512 MB instance |
 | `LLM_MODEL` | optional | Default `anthropic:claude-haiku-5-5` |
 | `COOKIE_SECURE` | optional | `auto` (default), `true` or `false` |

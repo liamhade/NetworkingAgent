@@ -115,14 +115,22 @@ def _signed_in(email: str) -> TestClient:
 
 def test_without_supabase_everyone_is_test_user() -> None:
     client = _client()
-    assert client.get("/api/auth/config").json() == {"enabled": False, "local_dev": False}
+    assert client.get("/api/auth/config").json() == {
+        "enabled": False,
+        "local_dev": False,
+        "google_url": "",
+    }
     assert client.get("/api/me").json()["id"] == "TEST_USER"
     assert client.get("/api/access").status_code == 404
 
 
 def test_signed_out_requests_get_401_but_health_works(fake: FakeSupabase) -> None:
     client = _client()
-    assert client.get("/api/auth/config").json() == {"enabled": True, "local_dev": False}
+    assert client.get("/api/auth/config").json() == {
+        "enabled": True,
+        "local_dev": False,
+        "google_url": "",
+    }
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/searches").status_code == 401
     assert client.get("/api/access").status_code == 401

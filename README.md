@@ -113,9 +113,10 @@ reason: `# noqa: <rule>` (ruff) or `# ty: ignore[<rule>]` (ty).
 | `READ_RETRY_BACKOFF_S` | `1.5` | Wait before the one retry of a read that got HTTP 429 |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts, open only to emails you approve. Unset: everyone is `TEST_USER` |
 | `PERMISSION_REQUEST_RECIPIENT` | | Who is emailed Confirm / Deny links when someone requests access. Needs `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` and `APP_BASE_URL` |
+| `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_SECRET` | | "Continue with Google". Also needs `APP_BASE_URL` (locally `http://localhost:3000`), with `{APP_BASE_URL}/api/auth/google/callback` registered as a redirect URI. Unset: the button is hidden. See [docs/deploy/README.md](docs/deploy/README.md) |
 | `OWNER_EMAIL` | | Your account email: always allowed in, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
 | `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Access request emails and scheduled digests, sent with [Resend](https://resend.com) from `DIGEST_FROM_EMAIL` (on a domain verified there). Unset: no email is sent |
-| `APP_BASE_URL` | Railway's domain | Public address for links in emails |
+| `APP_BASE_URL` | Railway's domain | Public address for links in emails and for Google sign-in |
 | `MAX_DIGESTS_PER_USER` | `5` | Email digests one user can have (each run is a full search) |
 | `DIGEST_MIN_HOURS` | `6` | Shortest hourly interval for a digest |
 | `LOCAL_DEV_MODE` | `false` | `true`: the sign-in page stays, but any credentials sign in as TEST_USER (no Supabase). Localhost only; never on a host. See `docs/local-dev-mode/plan.md` |

@@ -1,19 +1,22 @@
-"""Sign-up, sign-in, sign-out, passwords, access requests and the emailed decision links."""
+"""Sign-up, sign-in (password or Google), sign-out, passwords, access requests and the emailed
+decision links."""
 
 import logging
 import re
+import secrets
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypeVar
 
 from fastapi import APIRouter, Body, Depends, Form, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, ValidationError
+from requests import RequestException
 
 import config
 from userdata import accounts
 
-from . import access, access_requests, pages, passwords, session, supabase
+from . import access, access_requests, google, pages, passwords, session, supabase
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -50,13 +53,17 @@ class AuthConfig(BaseModel):
     """False in development: everyone is TEST_USER and there is nothing to sign in to."""
     local_dev: bool = False
     """`LOCAL_DEV_MODE`: any credentials sign in as TEST_USER."""
+    google_url: str = ""
+    """Where "Continue with Google" goes; empty when it isn't set up. On `APP_BASE_URL`, so the
+    state cookie is set on the host Google returns to."""
 
 
 @router.get("/api/auth/config")
 def auth_config() -> AuthConfig:
     if config.LOCAL_DEV_MODE:
         return AuthConfig(enabled=True, local_dev=True)
-    return AuthConfig(enabled=config.auth_enabled())
+    url = f"{config.APP_BASE_URL}{GOOGLE_START}" if google.configured() else ""
+    return AuthConfig(enabled=config.auth_enabled(), google_url=url)
 
 
 def require_accounts() -> None:
@@ -92,16 +99,19 @@ def _parse(model: type[_Model], body: dict[str, Any] | None) -> _Model:
         raise RequestValidationError(exc.errors(include_url=False)) from exc
 
 
+def _account_record(user: supabase.SupabaseUser) -> tuple[str, accounts.User | None]:
+    """The access status, and the app's user record (made only for approved accounts)."""
+    status = access.status_of(user.id, user.email) or "none"
+    if status != "approved":
+        return status, None
+    return status, accounts.ensure_user(user.id, user.email or user.id)
+
+
 def _signed_in(request: Request, new_session: supabase.Session) -> JSONResponse:
     """Set the session cookies, approved or not: the body says which. An unapproved account
     can then only ask for access (`session.SessionMiddleware`)."""
-    user = new_session.user
-    status = access.status_of(user.id, user.email) or "none"
-    if status == "approved":
-        record = accounts.ensure_user(user.id, user.email or user.id)
-        response = JSONResponse(record.model_dump(mode="json"))
-    else:
-        response = JSONResponse({"access": status})
+    status, record = _account_record(new_session.user)
+    response = JSONResponse(record.model_dump(mode="json") if record else {"access": status})
     session.set_session_cookies(response, new_session, session.is_secure(request))
     return response
 
@@ -142,6 +152,67 @@ def logout(request: Request) -> Response:
         supabase.logout(token)
     response = Response(status_code=204)
     session.clear_session_cookies(response, session.is_secure(request))
+    return response
+
+
+GOOGLE_START = "/api/auth/google/start"
+FLOW_COOKIE = "na_google"
+FLOW_MAX_AGE_S = 600
+FLOW_PATH = "/api/auth/google"
+
+
+@router.get(GOOGLE_START)
+def google_start(request: Request) -> RedirectResponse:
+    if not google.configured():
+        raise HTTPException(status_code=404, detail="Google sign-in isn't set up on this server.")
+    flow = google.new_flow()
+    response = RedirectResponse(google.authorization_url(flow), status_code=303)
+    response.set_cookie(
+        FLOW_COOKIE,
+        ".".join(flow),
+        max_age=FLOW_MAX_AGE_S,
+        path=FLOW_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=session.is_secure(request),
+    )
+    return response
+
+
+def _flow_from_cookie(request: Request, state: str) -> google.Flow:
+    """The attempt this browser started, if `state` is the one it was given."""
+    parts = request.cookies.get(FLOW_COOKIE, "").split(".")
+    if len(parts) != 3 or not secrets.compare_digest(parts[0].encode(), state.encode()):
+        raise google.GoogleError("expired", "state mismatch")
+    return google.Flow(*parts)
+
+
+def _google_session(request: Request, code: str, state: str, error: str) -> supabase.Session:
+    flow = _flow_from_cookie(request, state)
+    if error or not code:
+        raise google.GoogleError("cancelled" if error == "access_denied" else "failed")
+    return google.sign_in(google.verified_email(code, flow))
+
+
+@router.get(google.CALLBACK_PATH)
+def google_callback(
+    request: Request, code: str = "", state: str = "", error: str = ""
+) -> RedirectResponse:
+    """Where Google sends the browser back. Only ever redirects to the app's own front page."""
+    if not google.configured():
+        raise HTTPException(status_code=404, detail="Google sign-in isn't set up on this server.")
+    try:
+        new_session = _google_session(request, code, state, error)
+        _account_record(new_session.user)
+        response = RedirectResponse("/", status_code=303)
+        session.set_session_cookies(response, new_session, session.is_secure(request))
+    except (google.GoogleError, supabase.AuthError, RequestException) as exc:
+        reason = exc.code if isinstance(exc, google.GoogleError) else "failed"
+        log.warning("Google sign-in did not finish (%s): %s", reason, type(exc).__name__)
+        response = RedirectResponse(f"/?signin_error={reason}", status_code=303)
+    response.delete_cookie(FLOW_COOKIE, path=FLOW_PATH)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

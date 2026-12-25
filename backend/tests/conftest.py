@@ -103,6 +103,8 @@ def accounts_off(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config, "SUPABASE_ANON_KEY", "")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_ROLE_KEY", "")
     monkeypatch.setattr(config, "OWNER_EMAIL", "")
+    monkeypatch.setattr(config, "GCP_OAUTH_CLIENT_ID", "")
+    monkeypatch.setattr(config, "GCP_OAUTH_SECRET", "")
     monkeypatch.setattr(config, "LOCAL_DEV_MODE", False)
 
 
