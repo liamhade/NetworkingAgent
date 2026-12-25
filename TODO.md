@@ -23,6 +23,8 @@
 
 ## Done
 
+- [x] (**get email (Apollo)**) A "Get email" button on each person looks up their work email with Apollo on demand (`APOLLO_API_KEY`); results are saved and lookups are capped per day (issue #2).
+
 - [x] (**pre-commit checks**) Ruff, ty and complexipy run on the backend before every commit (issue #7). See "Pre-commit hooks" in the README.
 
 - [x] (**live search runs**) Run the real search pipeline from the codebase and read the results by hand, without the deployed app. See `backend/tests/live/README.md`.

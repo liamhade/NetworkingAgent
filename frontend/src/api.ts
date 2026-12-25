@@ -645,3 +645,19 @@ export async function deleteDigest(id: string): Promise<void> {
   const response = await apiFetch(`/api/digests/${encodeURIComponent(id)}`, { method: 'DELETE' })
   if (!response.ok) throw new Error(await errorMessage(response))
 }
+
+/** One person's looked-up work email (Apollo); "not found" is remembered too. */
+export interface EmailResult {
+  status: 'found' | 'not_found'
+  email: string
+  /** Apollo's status, e.g. `verified` or `extrapolated`; may be empty. */
+  email_status: string
+  looked_up_at: string
+}
+
+export const getEmails = (signal?: AbortSignal) =>
+  getJson<{ available: boolean; results: Record<string, EmailResult> }>('/api/emails', signal)
+
+/** Find one saved person's work email. Can spend one of the owner's Apollo credits. */
+export const lookupEmail = (key: string) =>
+  sendJson<EmailResult>('/api/emails/lookup', 'POST', { key })
