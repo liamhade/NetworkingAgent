@@ -1,6 +1,6 @@
 """What the user asked for leads the search; their background only checks requirements.
 
-Design and measurements: `docs/search-intent/`. Fake LLM, no network.
+Design and measurements: PR #6. Fake LLM, no network.
 """
 
 import json
