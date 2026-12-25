@@ -151,7 +151,7 @@ def builtin_searches(plan: SearchPlan, limit: int) -> list[BuiltinJobQuery]:
     if queries:
         searched = {q.search.strip().lower() for q in queries}
         missing = [t.strip() for t in plan.role_titles if t.strip().lower() not in searched - {""}]
-        # Titles no search covers yet come first ("bioinformatics" covers "Bioinformatics Scientist").
+        # Titles that no search covers yet come first.
         missing.sort(key=lambda t: any(set(s.split()) <= set(t.lower().split()) for s in searched))
         room = min(limit, len(plan.role_titles)) - len(queries)
         queries = queries + [
