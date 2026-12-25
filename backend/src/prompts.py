@@ -11,7 +11,8 @@ outputs, and code runs every search. One prompt per LLM step:
   `RANK_COMPANIES_PROMPT`: appended to the plan and rank prompts only when the user named target
   roles or companies.
 - `RANK_JOBS_PROMPT`: `rank_jobs` node. Job cards (completed postings) -> the best jobs scored
-  0-100 for fit, each with a reason (and an alignment note for the top jobs only), plus
+  0-100 for what the user asked for (`goal_match`) and for meeting the requirements
+  (`background_fit`), each with a reason (and an alignment note for the top jobs only), plus
   people-search keywords per company (`pipeline.state.JobRanking`). Replaces the old company
   ranking and rescoring.
 - `COMPILE_PROMPT`: `compile` node. Companies (job titles and the people found) -> `CompileNotes`:
@@ -32,14 +33,33 @@ import config
 from boards import BoardsConfig, BoardSetting, catalog, default_config, on_boards
 
 PLAN_HEAD = (
-    "You plan a job search for a job seeker. From their profile, decide what to search for. "
+    "You plan a job search for a job seeker, from what they are looking for and their "
+    "background. "
     "Code then runs exactly the searches you plan, so be specific.\n"
     "\n"
     "Decide:\n"
-    "- role_titles: 2-3 target role titles that fit their background and goals.\n"
-    "- seniority, industries (1-4) and location (where they want to work).\n"
+    "- role_titles: 2-3 titles employers use for the jobs described in <looking_for>. Keep "
+    'what makes the request specific: "bioinformatics roles in oncology" gives "Bioinformatics '
+    'Scientist" and "Computational Biologist", not "Software Engineer". But a broad role they '
+    "name themselves stays one of the titles and one of the searches, next to its specialties: "
+    '"software engineering roles, particularly AI agents" gives "Software Engineer" and '
+    '"AI Engineer".\n'
+    "- goal_terms: 3-8 words or short phrases that tell the jobs they asked for apart from "
+    "other jobs: the field, function, technology or kind of employer, with close variants "
+    '("bioinformatics", "computational biology", "immunology"). Leave out words that fit most '
+    'jobs ("engineer", "data", "software", "senior") and skills that only appear in the '
+    "background.\n"
+    "- seniority (from their background), industries (1-4, from what they are looking for) and "
+    "location (where they want to work).\n"
     '- people_location: the city to look for people to network with (e.g. "New York"), or "" '
     "if they want remote work or don't care where.\n"
+    "\n"
+    "<looking_for> decides WHAT to search for; <background> only decides the level. Never add "
+    "a role, field or skill just because it is in the background: people often want to move "
+    "away from their last job. When <looking_for> names several kinds of job, cover each of "
+    'them. Only when it is vague ("a new job") use the background to fill it in. Every '
+    "search must be for the jobs they asked for, using the specific words rather than a "
+    "broad title that also finds other work.\n"
     "\n"
     "Job sources. Use one or more; an empty list skips that source. Only the sources below "
     "are available; leave every other source's list empty:"
@@ -95,20 +115,30 @@ that was just found, with an id ("j1", ...), its requirements excerpt and, when 
 experience it asks for.
 
 Rules:
-- Return the {max_jobs} jobs that fit the user best (fewer if fewer are worth applying to), \
-best first, each with its own 0-100 score for fit (role, seniority, skills, industry, \
-location, pay). Use the whole range: 80+ is a strong fit, below 40 a weak one. Several jobs \
-at one company are fine: rank every job on its own merits, with no limit per company.
-- Seniority is a hard limit. Judge the user's experience from their background (a student \
-or new graduate has about none). Read each job's `years_required` and `level` when present, \
-its requirements and its title ("Senior", "Staff", "Principal", "Lead", "Manager", \
-"II"/"III"). A job that needs much more experience than the user has (e.g. 3+ years for \
-someone with none, or 8+ for someone with 3) scores at most 40, however well the role \
-matches. Jobs at or near the user's level score higher than better-known roles above it. \
+- Return the {max_jobs} jobs that are best for the user (fewer if fewer are worth applying \
+to), best first. Give each job two separate 0-100 scores. Use the whole range: 80+ is strong, \
+below 40 weak. Several jobs at one company are fine: rank every job on its own merits, with \
+no limit per company.
+- goal_match: is this the kind of job they describe in <looking_for> (the work, field, \
+industry, kind of employer, location, pay)? Judge it as if you had never seen their \
+background: a job that uses their current skills but is not what they asked for scores at \
+most 40. When they name a specialty or field, a general job with the same title but outside \
+that field scores at most 60. Read `about` and `requirements` for what the work and the \
+employer really are, not just the title.
+- background_fit: do they meet the job's requirements? Judge it whatever they asked for. \
+Skills that carry over count, and someone changing field is not marked down for having a \
+different past job title when they meet the stated requirements.
+- Seniority is a hard limit on background_fit. Judge the user's experience from their \
+background (a student or new graduate has about none). Read each job's `years_required` and \
+`level` when present, its requirements and its title ("Senior", "Staff", "Principal", \
+"Lead", "Manager", "II"/"III"). A job that needs much more experience than the user has \
+(e.g. 3+ years for someone with none, or 8+ for someone with 3) gets a background_fit of at \
+most 40, however well the role matches. Jobs at or near the user's level fit better than \
+better-known roles above it. \
 Partial experience gets partial credit: a "2-5 years" job suits someone with 2 years.
 - Check eligibility. A new-grad, early-career or internship program for a later graduation \
 year (e.g. "2027 New Grad", "graduating by Summer 2027") does not fit someone who has \
-already graduated and is working: score it at most 40. Also lower the score for required \
+already graduated and is working: background_fit at most 40. Also lower it for required \
 degrees, clearances, licenses, skills or locations the user lacks.
 - Only return ids that appear on the cards. Do not invent jobs.
 - company: copy it from the card; when the card has none (a Google result), the employer \
@@ -116,11 +146,12 @@ named in its title, site or URL.
 - years_required: the overall experience the posting requires (e.g. "8+ years" for "8+ \
 years, including 4+ years managing teams"; ignore preferred or bonus years), or "" if it \
 does not say.
-- reason: one short sentence on the score, at most 15 words. Every job returned has one.
+- reason: one short sentence, at most 15 words: how it matches or misses what they asked \
+for, then the main requirement gap if there is one. Every job returned has one.
 - alignment: written ONLY for the {max_jobs} jobs you score highest; "" for every other \
 job you return (it is never shown). For those, 1-3 sentences speaking to the user \
-("You ..."), pointing to concrete overlaps and gaps between their background and this \
-job: skills, industry, seniority, location.
+("You ..."): first how the job matches what they are looking for, then which requirements \
+their background meets and which it does not.
 - Leave out jobs that clearly do not fit instead of returning them with a low score.
 - companies: for every company in `jobs`, 1-2 short keyword sets describing people the user \
 should contact there: someone on the team they would join (e.g. "data science manager", \
@@ -209,9 +240,10 @@ it involves, not the exact title. A job with a different function is false, even
 company or with a good profile fit (for "Data Analyst": a business intelligence analyst is \
 similar; a data engineer, a software engineer or an account executive is not). When in doubt \
 because the card says little, judge by the title.
+- goal_match: judge it by the target roles first, then by <looking_for>.
 - Return only jobs that are similar to a target role; the others would not be shown.
-- A similar job above the user's level or far from them is still returned, with the low score \
-the rules above give it."""
+- A similar job above the user's level or far from them is still returned, with the low \
+background_fit the rules above give it."""
 
 RANK_COMPANIES_PROMPT = """
 
@@ -221,7 +253,7 @@ only mentions a target company, or "" if you can't tell.
 - Leave out cards that are not one open position: a careers page, a list of jobs, an article."""
 
 RANK_ONLY_COMPANIES_PROMPT = """
-- Return every open position, up to {max_jobs}, whatever the role. Weak fits get a low score; \
+- Return every open position, up to {max_jobs}, whatever the role. Weak ones get low scores; \
 they are not left out. This replaces the rule to leave out jobs that clearly do not fit."""
 
 

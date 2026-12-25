@@ -1,11 +1,11 @@
 """The `filter` node: cheap code-only cuts before any posting is read or ranked.
 
-Drops duplicates, jobs far from the user and jobs that ask for far more experience than the
-user has; keeps the most recent, best title-matched `config.RANK_MAX_JOBS`; then completes
-those with `complete_jobs` (boards such as builtinnyc.com answer a burst of reads with HTTP
-429, so only jobs that survive are read) and drops, again, jobs whose real requirements turn
-out to be far above the user's level. Every cut is conservative: a job with an unknown
-location or experience is kept, and so is every remote job.
+Drops duplicates, pages that list many jobs, jobs far from the user and jobs that ask for far
+more experience than the user has; keeps the `config.RANK_MAX_JOBS` closest to what the user
+asked for (see `shortlist`); then completes those with `complete_jobs` (boards such as
+builtinnyc.com answer a burst of reads with HTTP 429, so only jobs that survive are read) and
+drops, again, jobs whose real requirements turn out to be far above the user's level. Every cut
+is conservative: a job with an unknown location or experience is kept, and so is every remote job.
 
 When the user named companies or roles, experience (and, with companies, location) only orders
 the jobs, and a job whose posting turns out to be another company's is dropped.
@@ -19,6 +19,8 @@ from pipeline.state import Job, JobPosting, PipelineState
 from pipeline.steps.background import user_years
 from pipeline.steps.common import name_key, plural, status, url_key
 from pipeline.steps.complete import complete_jobs
+from pipeline.steps.listing_pages import without_listing_pages
+from pipeline.steps.shortlist import goal_hits, order_jobs
 from pipeline.targets import Targets, nothing_found, title_matches
 from schemas import SearchRequest, SearchResults, TraceStep
 
@@ -98,28 +100,29 @@ def dedupe(jobs: list[Job]) -> list[Job]:
     return kept
 
 
-def order_jobs(jobs: list[Job], role_titles: list[str]) -> list[Job]:
-    """Most recent first, then (stable) the best title match to the planned roles first."""
-    words = {w for t in role_titles for w in _WORD.findall(t.lower()) if len(w) > 2}
-    by_date = sorted(jobs, key=lambda j: j.posted_at, reverse=True)
-    return sorted(by_date, key=lambda j: -len(words & set(_WORD.findall(j.title.lower()))))
-
-
 def filter_jobs(
-    jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
+    jobs: list[Job],
+    request: SearchRequest,
+    role_titles: list[str],
+    location: str,
+    limit: int,
+    goal_terms: list[str] | None = None,
 ) -> tuple[list[Job], dict[str, int]]:
     """The jobs worth reading and ranking, and how many each cut dropped."""
+    terms = goal_terms or []
     if request.companies or request.roles:
-        return _filter_targeted(jobs, request, role_titles, location, limit)
+        return _filter_targeted(jobs, request, role_titles, location, limit, terms)
     years = user_years(request)
     unique = dedupe(jobs)
-    near = [j for j in unique if not far_from(location, j.location)]
+    single = without_listing_pages(unique)
+    near = [j for j in single if not far_from(location, j.location)]
     fitting = [j for j in near if not too_senior(j, years)]
-    kept = order_jobs(fitting, role_titles)[:limit]
+    kept = order_jobs(fitting, role_titles, terms, years)[:limit]
     counts = {
         "jobs": len(jobs),
         "duplicates": len(jobs) - len(unique),
-        "far_away": len(unique) - len(near),
+        "listing_pages": len(unique) - len(single),
+        "far_away": len(single) - len(near),
         "too_senior": len(near) - len(fitting),
         "over_limit": len(fitting) - len(kept),
     }
@@ -127,7 +130,12 @@ def filter_jobs(
 
 
 def _filter_targeted(
-    jobs: list[Job], request: SearchRequest, role_titles: list[str], location: str, limit: int
+    jobs: list[Job],
+    request: SearchRequest,
+    role_titles: list[str],
+    location: str,
+    limit: int,
+    goal_terms: list[str],
 ) -> tuple[list[Job], dict[str, int]]:
     """`filter_jobs` for a search limited to companies or roles. What the user asked for beats
     their profile: experience never drops a job, nor does location when they named companies.
@@ -143,7 +151,7 @@ def _filter_targeted(
         off_role = bool(request.roles) and not title_matches(job, wanted)
         return off_role, far_from(location, job.location) + too_senior(job, years)
 
-    kept = sorted(order_jobs(near, wanted), key=misfit)[:limit]
+    kept = sorted(order_jobs(near, wanted, goal_terms), key=misfit)[:limit]
     counts = {
         "jobs": len(jobs),
         "duplicates": len(jobs) - len(unique),
@@ -208,13 +216,24 @@ def filter_node(state: PipelineState) -> dict:
     jobs = state["jobs"]
     status(f"Filtering {plural(len(jobs), 'job')}")
     kept, counts = filter_jobs(
-        jobs, request, plan.role_titles, request.location or plan.location, config.RANK_MAX_JOBS
+        jobs,
+        request,
+        plan.role_titles,
+        request.location or plan.location,
+        config.RANK_MAX_JOBS,
+        plan.goal_terms,
     )
+    on_goal = sum(goal_hits(j, plan.goal_terms) > 0 for j in kept)
     trace = [
         TraceStep(
             step="filter",
             source="filter",
-            args={**counts, "user_years": user_years(request), "limit": config.RANK_MAX_JOBS},
+            args={
+                **counts,
+                "user_years": user_years(request),
+                "limit": config.RANK_MAX_JOBS,
+                "on_goal": on_goal,
+            },
             count=len(kept),
         )
     ]

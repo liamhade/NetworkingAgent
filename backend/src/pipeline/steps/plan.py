@@ -1,6 +1,7 @@
 """The `plan` node: profile to role titles and board queries."""
 
 import logging
+import re
 from typing import TypeVar
 
 from langchain_core.language_models import BaseChatModel
@@ -11,12 +12,14 @@ import config
 import prompts
 from boards import on_boards
 from pipeline.state import (
+    BuiltinJobQuery,
     CompanyAliases,
     PipelineState,
     SearchPlan,
     UsajobsQuery,
 )
 from pipeline.steps.common import call, format_profile, short, status, structured
+from pipeline.steps.shortlist import is_generic
 from pipeline.targets import MAX_ALIASES, company_id
 from schemas import (
     SearchRequest,
@@ -30,6 +33,7 @@ T = TypeVar("T", bound=BaseModel)
 MAX_JOB_QUERIES = 3
 MAX_GOOGLE_QUERIES = 2
 MAX_ATS_QUERIES = 2
+MAX_GOAL_TERMS = 8
 MIN_JOBS_BEFORE_GOOGLE = 5
 """Fewer jobs than this from the planned sources (and no Google query planned) adds one."""
 
@@ -88,7 +92,8 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
             "role_titles": [t.strip() for t in plan.role_titles if t.strip()][
                 : prompts.max_role_titles(roles)
             ],
-            "builtin_jobs": plan.builtin_jobs[:max_jobs],
+            "goal_terms": [t.strip() for t in plan.goal_terms if t.strip()][:MAX_GOAL_TERMS],
+            "builtin_jobs": builtin_searches(plan, max_jobs),
             "builtin_companies": plan.builtin_companies[:1],
             "conservation_jobs": plan.conservation_jobs[:max_jobs],
             "usajobs": [q for q in plan.usajobs if _usajobs_wanted(q)][:max_usajobs],
@@ -119,6 +124,40 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
     ):
         plan.google_queries = [google_fallback_query(plan, request)]
     return plan
+
+
+def _names_category(query: BuiltinJobQuery) -> bool:
+    """True when the phrase itself says the category: "product manager" in product-management."""
+    words = set(query.search.lower().split())
+    return query.category is not None and bool(words & set(query.category.value.split("-")))
+
+
+def _widen(query: BuiltinJobQuery, seniority: str) -> BuiltinJobQuery:
+    """The query without a category that a specific phrase doesn't name (BuiltIn files
+    "bioinformatics" jobs under several, so any one hides most of them), and with the user's
+    level when they are starting out (else directors fill the results)."""
+    updates: dict = {}
+    if query.search.strip() and not is_generic(query.search) and not _names_category(query):
+        updates["category"] = None
+    if not query.experience_levels and re.search(r"\b(entry|junior)\b", seniority, re.I):
+        updates["experience_levels"] = ["entry-level", "junior"]
+    return query.model_copy(update=updates)
+
+
+def builtin_searches(plan: SearchPlan, limit: int) -> list[BuiltinJobQuery]:
+    """The planned BuiltInNYC searches, plus one for each planned role title that has none:
+    the LLM sometimes plans a single search, and each returns only a page of jobs."""
+    queries = plan.builtin_jobs[:limit]
+    if queries:
+        searched = {q.search.strip().lower() for q in queries}
+        missing = [t.strip() for t in plan.role_titles if t.strip().lower() not in searched - {""}]
+        # Titles that no search covers yet come first.
+        missing.sort(key=lambda t: any(set(s.split()) <= set(t.lower().split()) for s in searched))
+        room = min(limit, len(plan.role_titles)) - len(queries)
+        queries = queries + [
+            queries[0].model_copy(update={"search": title}) for title in missing[: max(0, room)]
+        ]
+    return [_widen(q, plan.seniority) for q in queries]
 
 
 def _any_level(query: T) -> T:

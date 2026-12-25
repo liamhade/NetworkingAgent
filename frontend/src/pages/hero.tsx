@@ -74,6 +74,10 @@ export function Hero({
     )
   }, [form.education])
 
+  /** The goal the resume parser guessed from past jobs. */
+  const [parsedGoal, setParsedGoal] = useState<string | null>(null)
+  const goalGuess = (parsedGoal ?? savedResume?.profile?.looking_for ?? '').trim()
+
   const update = (field: 'background' | 'location' | 'looking_for') => (value: string) =>
     setForm((current) => ({ ...current, [field]: value }))
 
@@ -90,10 +94,12 @@ export function Hero({
       setForm((current) => ({
         ...current,
         background: profile.background || current.background,
-        location: profile.location || current.location,
-        looking_for: profile.looking_for || current.looking_for,
+        // What they want is theirs to say: the resume only shows what they did. Its guess is
+        // offered under the field instead (`goalGuess`).
+        location: current.location.trim() ? current.location : profile.location,
         education: profile.education?.length ? profile.education : current.education,
       }))
+      setParsedGoal(profile.looking_for)
       setResume({ status: 'done', name: file.name })
       setReplacing(false)
       // The server saved it; fetch the metadata for the chip. Best effort.
@@ -159,7 +165,7 @@ export function Hero({
             <h2>
               Start from your resume <span className="pill neu">Optional</span>
             </h2>
-            <p className="lead">Upload a PDF and we fill in your background for you.</p>
+            <p className="lead">Upload a PDF and we fill in your background for you. You say what you want next.</p>
             {savedResume && !replacing ? (
               <SavedResumeChip
                 resume={savedResume}
@@ -246,6 +252,7 @@ export function Hero({
               />
             )}
           </Field>
+          <GoalGuess guess={goalGuess} goal={form.looking_for} onUse={update('looking_for')} />
 
           <TokenInput
             label="Companies"
@@ -423,6 +430,39 @@ function DropZone({ onFile, disabled }: { onFile: (file: File) => void; disabled
         }}
       />
     </div>
+  )
+}
+
+/** The goal guessed from the resume: offered while the field is empty, and pointed out while
+ * it is still what the field says, since it repeats the user's past rather than their plans. */
+function GoalGuess({
+  guess,
+  goal,
+  onUse,
+}: {
+  guess: string
+  goal: string
+  onUse: (goal: string) => void
+}) {
+  if (!guess) return null
+  if (!goal.trim())
+    return (
+      <div className="goal-guess">
+        <p className="note">
+          This decides which jobs you get, so say what you want next. From your resume, we would
+          guess: &ldquo;{guess}&rdquo;
+        </p>
+        <button type="button" className="btn xs" onClick={() => onUse(guess)}>
+          Use this
+        </button>
+      </div>
+    )
+  if (goal.trim() !== guess) return null
+  return (
+    <p className="note goal-guess">
+      This was guessed from your past jobs. Change it if you want something different: it decides
+      which jobs you get.
+    </p>
   )
 }
 

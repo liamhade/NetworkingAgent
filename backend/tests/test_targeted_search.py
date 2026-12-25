@@ -52,7 +52,15 @@ def rank_all(**overrides: JobRank) -> Any:
     return lambda ids: JobRanking(
         jobs=[
             overrides.get(i)
-            or JobRank(id=i, score=90, reason="Fits.", alignment="", years_required="", company="")
+            or JobRank(
+                id=i,
+                goal_match=90,
+                background_fit=90,
+                reason="Fits.",
+                alignment="",
+                years_required="",
+                company="",
+            )
             for i in ids
         ],
         companies=[],
@@ -60,7 +68,14 @@ def rank_all(**overrides: JobRank) -> Any:
 
 
 def verdict(job_id: str, **fields: Any) -> JobRank:
-    base = {"score": 95, "reason": "r", "alignment": "", "years_required": "", "company": ""}
+    base = {
+        "goal_match": 95,
+        "background_fit": 95,
+        "reason": "r",
+        "alignment": "",
+        "years_required": "",
+        "company": "",
+    }
     return JobRank.model_validate({"id": job_id} | base | fields)
 
 
@@ -273,7 +288,8 @@ def test_role_mismatches_do_not_take_a_place_in_the_top_jobs() -> None:
         for i in (1, 2)
     ]
     ranking = JobRanking(
-        jobs=[verdict("j1", score=99, matches_role=False), verdict("j2", score=10)], companies=[]
+        jobs=[verdict("j1", goal_match=99, matches_role=False), verdict("j2", background_fit=10)],
+        companies=[],
     )
     targets = Targets.of(limited(roles=["Data Analyst"]), plan())
     ranked, _, _ = steps.validate_ranking(ranking, jobs, 1, targets)

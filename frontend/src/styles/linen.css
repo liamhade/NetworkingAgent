@@ -684,3 +684,7 @@ section.digest{margin-bottom:14px}
   .nav a{padding:8px 4px}
   .digest-when{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* The goal guessed from a resume (pages/hero.tsx) */
+.goal-guess{margin-top:-8px}
+div.goal-guess{display:grid;gap:8px;justify-items:start}

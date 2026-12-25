@@ -90,7 +90,8 @@ def ranking(*companies: tuple[str, int, list[tuple[str, int]]]) -> JobRanking:
         jobs=[
             JobRank(
                 id=i,
-                score=s,
+                goal_match=s,
+                background_fit=s,
                 reason=f"{i} fits.",
                 alignment=f"You fit {i}.",
                 years_required="",

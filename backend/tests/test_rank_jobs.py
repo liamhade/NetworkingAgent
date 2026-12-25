@@ -34,7 +34,8 @@ def posting(i: int, company: str = "Ramp", **fields) -> JobPosting:
 def rank(job_id: str, score: int, **fields) -> JobRank:
     base = {
         "id": job_id,
-        "score": score,
+        "goal_match": score,
+        "background_fit": score,
         "reason": "Fits.",
         "alignment": "You fit.",
         "years_required": "",
@@ -59,7 +60,7 @@ def test_ranking_orders_by_score_and_keeps_the_top_max_jobs() -> None:
         ("j3", 2, 90),
         ("j5", 3, 75),
     ]
-    assert dropped == ["j1: over the limit of 3", "j4: over the limit of 3"]
+    assert dropped == ["j4: not what the user is looking for", "j1: over the limit of 3"]
 
 
 def test_there_is_no_per_company_cap() -> None:

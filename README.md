@@ -62,6 +62,7 @@ npm run dev          # http://localhost:3000 (proxies /api to :8000)
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest      # offline, no LLM or browser
+.\.venv\Scripts\python.exe tests\live\run_search.py --scenario biotech   # real search, report in tests\live\out
 .\.venv\Scripts\ruff.exe check .
 
 cd ..\frontend

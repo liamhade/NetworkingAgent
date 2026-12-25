@@ -34,7 +34,35 @@ log = logging.getLogger(__name__)
 
 MAX_PEOPLE_KEYWORDS = 2
 CARD_REQUIREMENTS_CHARS = 700
-"""Characters of a posting's requirements excerpt on its card (about 250 tokens per card)."""
+"""Characters of a posting's requirements excerpt on its card (some 300 tokens per card with
+`about`)."""
+
+
+CARD_ABOUT_CHARS = 220
+"""Characters of the posting's opening on its card: what the employer and the team do, which
+the requirements rarely say."""
+
+GOAL_WEIGHT = 0.6
+"""Share of `goal_match` in a job's score; the rest is `background_fit`."""
+WEAK_SCORE = 40
+"""A side at or below this is a mismatch, and then the job scores no more than that side."""
+MIN_ON_GOAL_JOBS = 3
+"""Jobs that aren't what the user asked for, or are out of their reach, are left out when at
+least this many others remain."""
+OUT_OF_REACH = 25
+"""A `background_fit` at or below this is a job they can't get (a required PhD, 10+ years)."""
+
+
+def combined_score(goal_match: int, background_fit: int) -> int:
+    """One 0-100 score from how much the user wants the job and how well they qualify.
+
+    What they asked for weighs more, but neither makes up for a mismatch on the other: a
+    perfect job they can't get, or an easy one they don't want, stays at the weak side."""
+    goal, fit = scored(goal_match), scored(background_fit)
+    weakest = min(goal, fit)
+    if weakest <= WEAK_SCORE:
+        return weakest
+    return round(GOAL_WEIGHT * goal + (1 - GOAL_WEIGHT) * fit)
 
 
 def _excerpt(text: str, limit: int) -> str:
@@ -48,6 +76,10 @@ def _excerpt(text: str, limit: int) -> str:
 
 def job_card(job: JobPosting) -> str:
     """One compact JSON line per job: what the ranker judges it by."""
+    # Text that starts with the requirements would only repeat them.
+    opening = _excerpt(job.description, CARD_ABOUT_CHARS) if job.description else ""
+    about = opening or (_excerpt(job.summary, CARD_ABOUT_CHARS) if job.requirements else "")
+    requirements = _excerpt(job.requirements or job.summary, CARD_REQUIREMENTS_CHARS)
     card = {
         "id": job.id,
         "title": job.title,
@@ -56,7 +88,8 @@ def job_card(job: JobPosting) -> str:
         "salary": job.salary,
         "years_required": job.years_required,
         "level": job.level,
-        "requirements": _excerpt(job.requirements or job.summary, CARD_REQUIREMENTS_CHARS),
+        "about": "" if requirements.startswith(about.rstrip("…")) else about,
+        "requirements": requirements,
         "url": job.url if not job.company else "",
     }
     return json.dumps({k: v for k, v in card.items() if v}, ensure_ascii=False)
@@ -105,7 +138,10 @@ def validate_ranking(
     and what was dropped. No cap per company.
 
     With `targets`, jobs the ranker says are not similar to the target roles and jobs at other
-    companies are dropped first, so they never take a place from one that fits."""
+    companies are dropped first, so they never take a place from one that fits. Without them,
+    jobs that aren't what the user asked for (`goal_match` at most `WEAK_SCORE`) or are out of
+    their reach (`background_fit` at most `OUT_OF_REACH`) are dropped when enough others are
+    left."""
     by_id = {j.id: j for j in jobs}
     picked: dict[str, tuple[int, int, JobRank]] = {}
     dropped: list[str] = []
@@ -118,7 +154,18 @@ def validate_ranking(
         elif targets and (reason := _off_target(by_id[job_id], entry, targets)):
             dropped.append(f"{job_id}: {reason}")
         else:
-            picked[job_id] = (scored(entry.score), position, entry)
+            score = combined_score(entry.goal_match, entry.background_fit)
+            picked[job_id] = (score, position, entry)
+    if not targets:
+        unfit = {
+            i: "not what the user is looking for" if e.goal_match <= WEAK_SCORE else "out of reach"
+            for i, (_, _, e) in picked.items()
+            if e.goal_match <= WEAK_SCORE or e.background_fit <= OUT_OF_REACH
+        }
+        if len(picked) - len(unfit) >= MIN_ON_GOAL_JOBS:
+            for job_id, reason in unfit.items():
+                del picked[job_id]
+                dropped.append(f"{job_id}: {reason}")
     order = sorted(picked.values(), key=lambda item: (-item[0], item[1]))
     ranked: list[RankedJob] = []
     for score, _, entry in order[:max_jobs]:
@@ -135,6 +182,8 @@ def validate_ranking(
                 job=job.model_copy(update=updates),
                 rank=len(ranked) + 1,
                 score=score,
+                goal_match=scored(entry.goal_match),
+                background_fit=scored(entry.background_fit),
                 reason=entry.reason.strip(),
                 alignment=entry.alignment.strip() or entry.reason.strip(),
                 years_required=updates.get("years_required", job.years_required),
@@ -219,7 +268,16 @@ def rank_jobs_node(state: PipelineState, llm: BaseChatModel) -> dict:
         trace.count = len(ranking.jobs)
         steps.append(
             TraceStep(
-                step="rank_jobs", source="validate", args={"dropped": dropped}, count=len(ranked)
+                step="rank_jobs",
+                source="validate",
+                args={
+                    "dropped": dropped,
+                    "scores": {
+                        r.job.id: {"goal": r.goal_match, "background": r.background_fit}
+                        for r in ranked
+                    },
+                },
+                count=len(ranked),
             )
         )
     if not ranked and targets:

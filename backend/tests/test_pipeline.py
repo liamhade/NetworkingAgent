@@ -347,6 +347,8 @@ def test_event_stream_order(scripted_model, sources) -> None:
         "Planning: Data Analyst, Analytics Engineer (mid level)",
         "Searching BuiltInNYC jobs for “data analyst”",
         "BuiltInNYC jobs for “data analyst”: 5 jobs",
+        "Searching BuiltInNYC jobs for “Analytics Engineer”",
+        "BuiltInNYC jobs for “Analytics Engineer”: 5 jobs",
         "Filtering 5 jobs",
         "Reading 5 postings",
         "Ranking 5 jobs",
@@ -363,7 +365,7 @@ def test_event_stream_order(scripted_model, sources) -> None:
     assert messages == expected_order
     assert [s.step for s in trace_of(events)] == [
         "plan",
-        "find_jobs",
+        *["find_jobs"] * 2,  # one search per planned title
         "filter",
         *["complete"] * 6,  # one read per job, then the summary
         "filter",

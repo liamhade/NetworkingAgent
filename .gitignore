@@ -25,3 +25,6 @@ research/conservation_jobboard/out/
 progress_dashboard.html
 .claude/pm-decisions.json
 .claude/settings.local.json
+
+# Live search runs: results for a real background (backend/tests/live)
+backend/tests/live/out/

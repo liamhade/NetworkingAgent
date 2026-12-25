@@ -89,9 +89,14 @@ def _always_answered(*names: str) -> Callable[[dict], None]:
 
 
 class SearchPlan(BaseModel):
-    model_config = ConfigDict(json_schema_extra=_always_answered("company_aliases"))
+    model_config = ConfigDict(json_schema_extra=_always_answered("company_aliases", "goal_terms"))
 
     role_titles: list[str] = Field(description="2-3 target role titles.")
+    goal_terms: list[str] = Field(
+        default=[],
+        description="3-8 words or short phrases that tell the jobs the user asked for apart "
+        'from other jobs, e.g. "bioinformatics", "immunology", "LLM", "product manager".',
+    )
     seniority: str = Field(description='e.g. "entry level", "mid level", "senior".')
     industries: list[str] = Field(description="1-4 industries that fit.")
     location: str = Field(description='Where they want to work, e.g. "New York, NY", "Remote".')
@@ -194,10 +199,19 @@ class Person(BaseModel):
 
 
 class JobRank(BaseModel):
-    model_config = ConfigDict(json_schema_extra=_always_answered("matches_role"))
+    model_config = ConfigDict(
+        json_schema_extra=_always_answered("matches_role", "goal_match", "background_fit")
+    )
 
     id: str = Field(description='Job id from the cards, e.g. "j3".')
-    score: int = Field(description="Fit with the user's profile, 0-100.")
+    goal_match: int = Field(
+        description="0-100: how much this is the kind of job the user asked for, whatever "
+        "their background."
+    )
+    background_fit: int = Field(
+        description="0-100: how well the user meets the job's requirements (experience, "
+        "skills, degree, eligibility), whatever they asked for."
+    )
     reason: str = Field(description="One short sentence (at most 15 words) on the score.")
     alignment: str = Field(
         description="For your top jobs only: 1-3 sentences on why it fits, addressed to the "
@@ -236,6 +250,9 @@ class RankedJob(BaseModel):
     job: JobPosting
     rank: int
     score: int
+    """`goal_match` and `background_fit` combined by `steps.rank.combined_score`."""
+    goal_match: int | None = None
+    background_fit: int | None = None
     reason: str = ""
     alignment: str = ""
     years_required: str = ""
