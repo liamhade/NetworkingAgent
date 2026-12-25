@@ -19,7 +19,9 @@ from pipeline.state import Job  # noqa: E402
 from pipeline.steps.filter import filter_jobs  # noqa: E402
 from schemas import SearchRequest  # noqa: E402
 
-BACKGROUND = "I am a Software Engineer since November 2025. Python, C++, React, LangGraph, RAG."
+BACKGROUND = (
+    "I am a Software Engineer since November 2025. Python, C++, React, LangGraph, RAG."
+)
 WANTED, POOL, KEEP, SEEDS = 18, 90, 30, 200
 OTHER = [
     "Software Engineer", "Data Engineer", "Software Engineer, Backend", "Data Platform Engineer",
@@ -50,7 +52,9 @@ CASES = {
 
 def survivors(case: tuple, terms: list[str]) -> float:
     goal, roles, _, titles = case
-    request = SearchRequest(background=BACKGROUND, looking_for=goal, location="New York, NY")
+    request = SearchRequest(
+        background=BACKGROUND, looking_for=goal, location="New York, NY"
+    )
     total = 0
     for seed in range(SEEDS):
         rng = random.Random(seed)
@@ -73,10 +77,14 @@ def survivors(case: tuple, terms: list[str]) -> float:
 
 
 def main() -> None:
-    print(f"Wanted jobs kept, of {WANTED} (a random pick keeps {WANTED * KEEP / POOL:.0f})")
+    print(
+        f"Wanted jobs kept, of {WANTED} (a random pick keeps {WANTED * KEEP / POOL:.0f})"
+    )
     print("| Goal | Before | After |\n|---|---|---|")
     for name, case in CASES.items():
-        print(f"| {name} | {survivors(case, []):.1f} | {survivors(case, case[2]):.1f} |")
+        print(
+            f"| {name} | {survivors(case, []):.1f} | {survivors(case, case[2]):.1f} |"
+        )
 
 
 if __name__ == "__main__":
