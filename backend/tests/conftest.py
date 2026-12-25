@@ -102,7 +102,6 @@ def accounts_off(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config, "SUPABASE_URL", "")
     monkeypatch.setattr(config, "SUPABASE_ANON_KEY", "")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_ROLE_KEY", "")
-    monkeypatch.setattr(config, "ACCESS_REQUEST_EMAIL", "")
     monkeypatch.setattr(config, "OWNER_EMAIL", "")
     monkeypatch.setattr(config, "LOCAL_DEV_MODE", False)
 
@@ -112,7 +111,12 @@ def email_off(monkeypatch: pytest.MonkeyPatch):
     """Never let tests send email, or start the digest thread, whatever `.env` holds."""
     import config
 
-    for name in ("RESEND_API_KEY", "DIGEST_FROM_EMAIL", "APP_BASE_URL"):
+    for name in (
+        "RESEND_API_KEY",
+        "DIGEST_FROM_EMAIL",
+        "APP_BASE_URL",
+        "PERMISSION_REQUEST_RECIPIENT",
+    ):
         monkeypatch.setattr(config, name, "")
 
 

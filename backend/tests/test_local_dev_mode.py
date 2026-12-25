@@ -18,7 +18,6 @@ def dev(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_config_asks_for_a_sign_in(dev: TestClient) -> None:
     assert dev.get("/api/auth/config").json() == {
         "enabled": True,
-        "request_email": "",
         "local_dev": True,
     }
     assert dev.get("/api/me").status_code == 401

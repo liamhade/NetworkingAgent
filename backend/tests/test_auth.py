@@ -1,14 +1,17 @@
 """Accounts: owner-approved access requests, sign-in, session cookies (fake Supabase)."""
 
 import json
+import re
 
 import pytest
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 
 import config
 import server
 from auth import access, session, supabase
 from auth.supabase import AuthError, Session, SupabaseUser
+from userdata import accounts
 
 OWNER = "owner@example.com"
 PASSWORD = "hunter2hunter2"
@@ -75,7 +78,6 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSupabase:
     monkeypatch.setattr(config, "SUPABASE_URL", "https://example.supabase.co")
     monkeypatch.setattr(config, "SUPABASE_ANON_KEY", "anon")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_ROLE_KEY", "service")
-    monkeypatch.setattr(config, "ACCESS_REQUEST_EMAIL", OWNER)
     f = FakeSupabase()
     for name in (
         "admin_create_user",
@@ -113,44 +115,35 @@ def _signed_in(email: str) -> TestClient:
 
 def test_without_supabase_everyone_is_test_user() -> None:
     client = _client()
-    assert client.get("/api/auth/config").json() == {
-        "enabled": False,
-        "request_email": "",
-        "local_dev": False,
-    }
+    assert client.get("/api/auth/config").json() == {"enabled": False, "local_dev": False}
     assert client.get("/api/me").json()["id"] == "TEST_USER"
+    assert client.get("/api/access").status_code == 404
 
 
 def test_signed_out_requests_get_401_but_health_works(fake: FakeSupabase) -> None:
     client = _client()
-    assert client.get("/api/auth/config").json() == {
-        "enabled": True,
-        "request_email": OWNER,
-        "local_dev": False,
-    }
+    assert client.get("/api/auth/config").json() == {"enabled": True, "local_dev": False}
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/searches").status_code == 401
+    assert client.get("/api/access").status_code == 401
+    assert client.post("/api/access/request").status_code == 401
     assert client.get("/api/health").status_code == 200
 
 
-def test_request_waits_for_approval_then_signs_in(fake: FakeSupabase) -> None:
+def test_signing_up_signs_in_but_is_not_a_request(fake: FakeSupabase) -> None:
     client = _client()
     response = _request(client, "Alice@X.com")
-    assert response.status_code == 202
-    assert response.json() == {"access": "pending"}
-    assert "na_access" not in response.cookies  # no session before approval
-    assert [(e.email, e.status, e.user_id) for e in access.list_all()] == [
-        ("alice@x.com", "pending", "user-1")
-    ]
+    assert response.status_code == 200
+    assert response.json() == {"access": "none"}
+    assert {"na_access", "na_refresh"} <= set(response.cookies.keys())
+    assert access.list_all() == []
+    assert accounts.get_user("user-1") is None  # no data folder before approval
 
-    refused = _login(client, "alice@x.com")
-    assert refused.status_code == 403
-    assert refused.json()["access"] == "pending"
-    assert not fake.access  # the session Supabase issued was revoked
-    assert client.get("/api/me").status_code == 401
+    refused = client.get("/api/me")
+    assert (refused.status_code, refused.json()["access"]) == (403, "none")
+    assert client.get("/api/access").json()["status"] == "none"
 
     access.approve("ALICE@x.com")
-    assert _login(client, "alice@x.com").status_code == 200
     assert client.get("/api/me").json()["id"] == "user-1"
 
 
@@ -160,21 +153,18 @@ def test_pre_approved_email_signs_straight_in(fake: FakeSupabase) -> None:
     response = _request(client, "bob@x.com")
     assert response.status_code == 200
     assert response.json()["display_name"] == "bob@x.com"
-    assert {"na_access", "na_refresh"} <= set(response.cookies.keys())
+    assert (entry := access.get("bob@x.com")) and entry.user_id == "user-1"
+    assert entry.requested_at is None
     assert "httponly" in response.headers["set-cookie"].lower()
 
 
-def test_deny_blocks_requests_and_live_sessions(fake: FakeSupabase) -> None:
-    access.deny("spam@x.com")
-    denied = _request(_client(), "spam@x.com")
-    assert (denied.status_code, denied.json()["access"]) == (403, "denied")
-    assert "spam@x.com" not in fake.passwords  # no account made
-
+def test_deny_blocks_live_sessions_and_new_ones(fake: FakeSupabase) -> None:
     client = _signed_in("carol@x.com")
     assert client.get("/api/me").status_code == 200
     access.deny("carol@x.com")
-    assert client.get("/api/me").status_code == 401  # at once, despite the token cache
-    assert _login(_client(), "carol@x.com").json()["access"] == "denied"
+    blocked = client.get("/api/me")  # at once, despite the token cache
+    assert (blocked.status_code, blocked.json()["access"]) == (403, "denied")
+    assert _login(_client(), "carol@x.com").json() == {"access": "denied"}
 
 
 def test_supabase_token_alone_is_not_enough(fake: FakeSupabase) -> None:
@@ -183,12 +173,53 @@ def test_supabase_token_alone_is_not_enough(fake: FakeSupabase) -> None:
     token = fake.password_login("sneaky@x.com", PASSWORD).access_token
     client = _client()
     client.cookies.set(session.ACCESS_COOKIE, token)
-    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/me").status_code == 403
+    assert access.get("sneaky@x.com") is None
 
-    assert _login(_client(), "sneaky@x.com").status_code == 403
-    assert (
-        entry := access.get("sneaky@x.com")
-    ) and entry.status == "pending"  # now shows up for the owner
+
+def _api_calls() -> list[tuple[str, str]]:
+    """(method, path) of every `/api` route that isn't public by design."""
+    spec = server.app.openapi()["paths"]
+    return [
+        (method.upper(), re.sub(r"\{[^}]+\}", "x", path))
+        for path, operations in spec.items()
+        for method in operations
+        if path.startswith("/api/")
+        and not path.startswith("/api/auth/")
+        and path not in session.OPEN_TO_UNAPPROVED
+    ]
+
+
+def test_every_api_route_refuses_an_unapproved_user(fake: FakeSupabase) -> None:
+    """Covers routes added later too: they are refused unless listed as open."""
+    assert session.OPEN_TO_UNAPPROVED == {"/api/health", "/api/access", "/api/access/request"}
+    client = _client()
+    _request(client, "new@x.com")
+    calls = _api_calls()
+    assert len(calls) > 30
+    assert ("GET", "/api/search/boards") in calls  # has no auth dependency of its own
+    for status in ("none", "pending", "denied"):
+        if status == "pending":
+            access.request("new@x.com", "user-1")
+        if status == "denied":
+            access.deny("new@x.com")
+        for method, path in calls:
+            response = client.request(method, path)
+            assert response.status_code == 403, (status, method, path)
+            assert response.json()["access"] == status
+
+
+def test_no_dependency_returns_an_unapproved_user(fake: FakeSupabase) -> None:
+    """Even without the middleware's refusal."""
+    user = SupabaseUser("user-1", "new@x.com")
+    request = Request({"type": "http", "state": {session._UNAPPROVED_KEY: user}, "headers": []})
+    assert session.signed_in_user(request) is None
+    assert session.is_admin(request) is False
+    for dependency in (session.current_user, session.require_admin):
+        with pytest.raises(HTTPException) as err:
+            dependency(request)
+        assert err.value.status_code == 403
+    assert session.account_user(request) == user
 
 
 def test_invite_code_accounts_stay_approved(fake: FakeSupabase) -> None:
@@ -208,7 +239,7 @@ def test_failed_creation_records_nothing_and_duplicates_are_409(fake: FakeSupaba
     assert _request(_client(), "a@x.com").status_code == 502
     assert access.list_all() == []
     fake.fail_create = False
-    assert _request(_client(), "a@x.com").status_code == 202
+    assert _request(_client(), "a@x.com").status_code == 200
     assert _request(_client(), "a@x.com").status_code == 409
 
 

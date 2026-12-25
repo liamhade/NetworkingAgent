@@ -17,11 +17,13 @@
 - [ ] (**Job queue for background searches**) Move background searches off in-memory threads onto a persistent job queue so they survive restarts and work with more than one server process (plan alongside the Supabase migration).
 
 - [ ] (**Add sign-in so users can use accounts**) 
-    - [ ] Store account information on Supabase
+    - [x] Store account information on Supabase
     - [ ] Support Google OAuth (I'll need to create the GCP project for this)
-    - [ ] Support username and password sign-in
+    - [x] Support username and password sign-in
 
 ## Done
+
+- [x] (**request access from the site**) Anyone can create an account and sign in; unapproved users get a "Request access" button that emails the owner Confirm / Deny links through Resend (issue #9).
 
 - [x] (**get email (Apollo)**) A "Get email" button on each person looks up their work email with Apollo on demand (`APOLLO_API_KEY`); results are saved and lookups are capped per day (issue #2).
 

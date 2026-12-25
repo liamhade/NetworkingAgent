@@ -2,9 +2,9 @@
 
 Plan and design notes: [plan.md](plan.md).
 
-One container serves the frontend and the API on one origin. Accounts are Supabase email +
-password, and only for emails you approve: people request access on the site, then email you
-from that address ([access-requests plan](../access-requests/plan.md)).
+One container serves the frontend and the API on one origin. Anyone can create an account
+(kept in Supabase), but only emails you approve can use the app
+([sign-in plan](../sign-in-refactor/plan.md)).
 
 ## Before the first deploy (Supabase dashboard)
 
@@ -14,7 +14,7 @@ from that address ([access-requests plan](../access-requests/plan.md)).
    keeps Supabase tidy. The app creates accounts with the admin API, which keeps working with
    this off.
 2. Email + password sign-in must stay enabled (it is by default). No email templates are
-   needed: accounts are created already confirmed, and you confirm the email yourself.
+   needed: accounts are created already confirmed, and you decide who gets in.
 
 ## Build and run locally
 
@@ -28,21 +28,30 @@ docker run -p 8000:8000 --env-file .env -v networking-agent-data:/data networkin
 
 ## Approving access requests
 
-1. Someone clicks **Request access** and picks a password. The page then offers a **Send the
-   request email** button, which emails `ACCESS_REQUEST_EMAIL` (set it to your inbox) from
-   their address.
-2. Check that the email really came from the address it asks you to approve, then approve it
-   on the **Admin** tab (signed in as `OWNER_EMAIL`), or from a shell:
+1. Someone creates an account, signs in and clicks **Request access**. Creating an account
+   alone asks for nothing.
+2. The app emails `PERMISSION_REQUEST_RECIPIENT` (through Resend, from `DIGEST_FROM_EMAIL`)
+   with **Confirm** and **Deny** links. Each opens a page with a button; the decision is made
+   only when you press it. A link works once, for 7 days, and stops working if you decide by
+   hand or a newer email is sent. One email per person per 24 hours, 20 a day in all.
+3. The email and the **Admin** tab say whether Google verified the address. **Unverified**
+   means they signed up with a password, so anyone could have typed it: confirm only if you
+   know it's them.
+
+A denied (or removed) email can't request again; restore it from the Admin tab or the shell.
+If the email can't be sent, the person is told, and the request is still on the Admin tab
+(signed in as `OWNER_EMAIL`). From a shell:
 
 ```powershell
 railway ssh -- python -m auth.access list               # pending requests first
-railway ssh -- python -m auth.access approve a@x.com    # they can sign in now
+railway ssh -- python -m auth.access approve a@x.com    # lets them in
 railway ssh -- python -m auth.access deny a@x.com       # refuse, or cut off an approved user
 railway ssh -- python -m auth.access reset-password a@x.com  # prints a temporary password
 ```
 
-`approve` (Admin tab: **Add to whitelist**) also works before someone asks: their request is
-then approved straight away. The Admin tab's **Remove** is `deny`. `OWNER_EMAIL` is always let
+`approve` (Admin tab: **Add to whitelist**) also works before someone has an account: they get
+in as soon as they sign up. Pre-approve only people who will sign up soon, since the first
+person to create a password account with that address gets in. The Admin tab's **Remove** is `deny`. `OWNER_EMAIL` is always let
 in and can't be removed, so sign up with it first.
 
 **Passwords** (no email is sent; plan: `docs/password-reset/plan.md`): on the Admin tab,
@@ -85,13 +94,13 @@ Locally without Docker: `cd backend\src` then `..\.venv\Scripts\python.exe -m au
 | `ANTHROPIC_KEY` | yes | |
 | `SERPER_API_KEY` | yes | The Chrome fallback needs desktop Chrome, which the image doesn't have |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | yes | Accounts. Without all three, everyone is `TEST_USER` and no sign-in is asked for: never deploy like that |
-| `ACCESS_REQUEST_EMAIL` | yes | Your inbox: people email it from their own address to ask for access. Shown on the sign-in page (public). Unset: the page just says to ask you |
+| `PERMISSION_REQUEST_RECIPIENT` | yes | Who is emailed when someone requests access. Unset: requests only show on the Admin tab |
 | `OWNER_EMAIL` | yes | Your account email: always approved, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
 | `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | optional | Federal jobs board |
 | `APOLLO_API_KEY` | optional | **Get email** on people. The key must be allowed to call `api/v1/people/match` (or be a master key); lookups spend your Apollo credits |
 | `APOLLO_MAX_LOOKUPS_PER_DAY` | optional | Default `25` per user |
-| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | for digests | Scheduled email digests. Verify a domain at resend.com, then set the sender, e.g. `Enishi <digest@yourdomain.com>`. HTTPS API, so it works on Railway plans that block SMTP |
-| `APP_BASE_URL` | off Railway | Public address for links in emails. On Railway it defaults to `RAILWAY_PUBLIC_DOMAIN`; set it if you use a custom domain |
+| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | yes | Access request emails and scheduled digests, both sent from `DIGEST_FROM_EMAIL`. Verify a domain at resend.com, then set the sender, e.g. `Enishi <digest@yourdomain.com>`. HTTPS API, so it works on Railway plans that block SMTP |
+| `APP_BASE_URL` | off Railway | Public address for links in emails (including Confirm / Deny). On Railway it defaults to `RAILWAY_PUBLIC_DOMAIN`; set it if you use a custom domain |
 | `MAX_CONCURRENT_SEARCHES` | recommended | Default 2: a 3rd simultaneous search gets "too many searches". Measured 2026-11-24: 5 at once took 70-90 s each (vs ~66 s alone), peaking at 229 MB RAM and 0.8 CPU core, so `5` fits a 512 MB instance |
 | `LLM_MODEL` | optional | Default `anthropic:claude-haiku-5-5` |
 | `COOKIE_SECURE` | optional | `auto` (default), `true` or `false` |

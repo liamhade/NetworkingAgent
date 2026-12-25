@@ -109,6 +109,12 @@ describe('Admin tab', () => {
     expect(within(table).getByRole('row', { name: /boss@x\.com/ }).textContent).toContain('Owner')
   })
 
+  it('says whether a waiting address was verified', async () => {
+    const { rowOf } = await openAdmin()
+    expect(within(rowOf(/ann@x\.com/)).getByText('Unverified email')).toBeTruthy()
+    expect(within(rowOf(/ben@x\.com/)).queryByText('Unverified email')).toBeNull()
+  })
+
   it('approves a pending request', async () => {
     const { requests, rowOf, user } = await openAdmin()
     await user.click(within(rowOf(/ann@x\.com/)).getByRole('button', { name: /Approve/ }))

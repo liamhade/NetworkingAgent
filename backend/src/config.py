@@ -139,19 +139,20 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "").strip()
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 """Admin key, backend only: creates accounts for access requests. Never send it out."""
 
-ACCESS_REQUEST_EMAIL = os.environ.get("ACCESS_REQUEST_EMAIL", "").strip()
-"""The owner's inbox. People asking for access email it from their own address, and the
-sign-in page shows it (so it is public). See `auth.access`."""
+PERMISSION_REQUEST_RECIPIENT = os.environ.get("PERMISSION_REQUEST_RECIPIENT", "").strip()
+"""Who is emailed when someone requests access (sent through Resend). See
+`auth.access_requests`."""
 
 OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 """The owner's account email: always allowed in, and the only one that sees the Admin tab
 (the whitelist and every user's LLM usage). See `admin`."""
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
-"""Resend key (https://resend.com) that sends the email digests. Unset: digests are off."""
+"""Resend key (https://resend.com) for email digests and access requests. Unset: no email."""
 
 DIGEST_FROM_EMAIL = os.environ.get("DIGEST_FROM_EMAIL", "").strip()
-"""Sender of the digests, on a domain verified at Resend: `Enishi <digest@example.com>`."""
+"""Sender of every email (digests and access requests), on a domain verified at Resend:
+`Enishi <digest@example.com>`."""
 
 _railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
 APP_BASE_URL = (

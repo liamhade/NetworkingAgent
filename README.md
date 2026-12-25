@@ -111,10 +111,10 @@ reason: `# noqa: <rule>` (ruff) or `# ty: ignore[<rule>]` (ty).
 | `READ_PAGE_BROWSER` | `false` | `true` renders JS-only pages in headless Chromium (needs Playwright's Chromium) |
 | `READ_HOST_CONCURRENCY` | `5` | Posting reads of one site at once |
 | `READ_RETRY_BACKOFF_S` | `1.5` | Wait before the one retry of a read that got HTTP 429 |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts (email + password, for emails you approve). Unset: everyone is `TEST_USER` |
-| `ACCESS_REQUEST_EMAIL` | | Your inbox: people email it from their address to request access (`python -m auth.access approve <email>`) |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts, open only to emails you approve. Unset: everyone is `TEST_USER` |
+| `PERMISSION_REQUEST_RECIPIENT` | | Who is emailed Confirm / Deny links when someone requests access. Needs `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` and `APP_BASE_URL` |
 | `OWNER_EMAIL` | | Your account email: always allowed in, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
-| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Scheduled email digests, sent with [Resend](https://resend.com) from an address on a domain verified there. Unset: digests are off |
+| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Access request emails and scheduled digests, sent with [Resend](https://resend.com) from `DIGEST_FROM_EMAIL` (on a domain verified there). Unset: no email is sent |
 | `APP_BASE_URL` | Railway's domain | Public address for links in emails |
 | `MAX_DIGESTS_PER_USER` | `5` | Email digests one user can have (each run is a full search) |
 | `DIGEST_MIN_HOURS` | `6` | Shortest hourly interval for a digest |
