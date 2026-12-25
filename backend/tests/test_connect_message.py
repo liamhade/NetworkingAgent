@@ -15,6 +15,7 @@ from pipeline.state import CompileNotes, JobRanking, SearchPlan
 from schemas import (
     CompanyResult,
     PersonResult,
+    ResultEvent,
     SavedSearch,
     SearchRequest,
     SearchResults,
@@ -130,7 +131,9 @@ def test_compile_step_sends_linkedin_message_rules(scripted_model, monkeypatch) 
     system = compile_call["input"][0].content
     assert system == prompts.compile_prompt()
     assert f"{config.LINKEDIN_MESSAGE_MAX_CHARS} characters" in system
-    assert events[-1].data.companies[0].people[0].connect_message.startswith("Hi Ramp")
+    result = events[-1]
+    assert isinstance(result, ResultEvent)
+    assert result.data.companies[0].people[0].connect_message.startswith("Hi Ramp")
 
 
 # --- People page -----------------------------------------------------------------------

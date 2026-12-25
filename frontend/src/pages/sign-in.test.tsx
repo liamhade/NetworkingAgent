@@ -7,7 +7,6 @@ import { AuthGate } from '@/components/auth-gate'
 import { SignInPage } from '@/pages/sign-in'
 
 const USER = { id: 'u1', display_name: 'a@x.com', created_at: '2026-11-24T00:00:00Z' }
-const OWNER = 'owner@example.com'
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -23,7 +22,7 @@ describe('SignInPage', () => {
     const fetchMock = vi.fn().mockResolvedValue(json(USER))
     vi.stubGlobal('fetch', fetchMock)
     const onSignedIn = vi.fn()
-    render(<SignInPage onSignedIn={onSignedIn} requestEmail={OWNER} />)
+    render(<SignInPage onSignedIn={onSignedIn} />)
 
     await userEvent.type(screen.getByLabelText('Email'), 'a@x.com')
     await userEvent.type(screen.getByLabelText('Password'), 'secret')
@@ -35,52 +34,59 @@ describe('SignInPage', () => {
     expect(onSignedIn).toHaveBeenCalled()
   })
 
-  it('requests access, then asks for the confirmation email', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(json({ access: 'pending' }, 202))
+  it('creates an account with a long enough password', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ access: 'none' }))
     vi.stubGlobal('fetch', fetchMock)
     const onSignedIn = vi.fn()
-    render(<SignInPage onSignedIn={onSignedIn} requestEmail={OWNER} />)
+    render(<SignInPage onSignedIn={onSignedIn} />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Request access' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Create an account' }))
     await userEvent.type(screen.getByLabelText('Email'), 'a@x.com')
     await userEvent.type(screen.getByLabelText('Password'), 'short')
-    const submit = screen.getByRole('button', { name: 'Request access' })
+    const submit = screen.getByRole('button', { name: 'Create account' })
     expect(submit).toBeDisabled() // password under 8 characters
 
     await userEvent.type(screen.getByLabelText('Password'), 'enough')
     await userEvent.click(submit)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('/api/auth/signup')
-    expect(JSON.parse(init.body)).toEqual({ email: 'a@x.com', password: 'shortenough' })
-
-    expect(await screen.findByRole('heading', { name: 'Confirm your email' })).toBeInTheDocument()
-    const mail = screen.getByRole('link', { name: 'Send the request email' })
-    const href = mail.getAttribute('href') ?? ''
-    expect(href.startsWith(`mailto:${OWNER}?subject=`)).toBe(true)
-    expect(decodeURIComponent(href)).toContain('Please approve a@x.com')
-    expect(onSignedIn).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/signup')
+    expect(onSignedIn).toHaveBeenCalled()
   })
 
-  it('sends a pending account to the email step, and shows a refusal', async () => {
-    const waiting = { detail: 'Your access request is waiting for approval.', access: 'pending' }
-    const refused = { detail: "Your access request wasn't approved.", access: 'denied' }
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(json(refused, 403))
-      .mockResolvedValueOnce(json(waiting, 403))
-    vi.stubGlobal('fetch', fetchMock)
-    render(<SignInPage onSignedIn={vi.fn()} requestEmail="" />)
-
+  it('shows why signing in failed', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(json({ detail: 'Wrong email or password.' }, 401)),
+    )
+    render(<SignInPage onSignedIn={vi.fn()} />)
     await userEvent.type(screen.getByLabelText('Email'), 'a@x.com')
-    await userEvent.type(screen.getByLabelText('Password'), 'secret')
+    await userEvent.type(screen.getByLabelText('Password'), 'nope')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent("wasn't approved")
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.')
+  })
+})
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(await screen.findByRole('heading', { name: 'Confirm your email' })).toBeInTheDocument()
-    // No owner inbox configured: say who to ask instead of offering a broken link.
-    expect(screen.getByText(/Ask the person who runs this app/)).toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+describe('Continue with Google', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('links to the server, only when configured', () => {
+    const { unmount } = render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull()
+    unmount()
+    render(<SignInPage onSignedIn={vi.fn()} googleUrl="https://x.test/api/auth/google/start" />)
+    const link = screen.getByRole('link', { name: 'Continue with Google' })
+    expect(link.getAttribute('href')).toBe('https://x.test/api/auth/google/start')
+  })
+
+  it('explains a failed attempt once, never echoing the URL', () => {
+    window.history.replaceState(null, '', '/?signin_error=cancelled')
+    const { unmount } = render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in was cancelled.')
+    expect(window.location.search).toBe('')
+    unmount()
+
+    window.history.replaceState(null, '', '/?signin_error=<b>call%20this%20number</b>')
+    render(<SignInPage onSignedIn={vi.fn()} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in didn’t work.')
   })
 })
 
@@ -111,10 +117,10 @@ describe('SignInPage in LOCAL_DEV_MODE', () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ ...USER, id: 'TEST_USER' }))
     vi.stubGlobal('fetch', fetchMock)
     const onSignedIn = vi.fn()
-    render(<SignInPage onSignedIn={onSignedIn} requestEmail="" localDev />)
+    render(<SignInPage onSignedIn={onSignedIn} localDev />)
 
     expect(screen.getByRole('note').textContent).toContain('TEST_USER')
-    expect(screen.queryByRole('button', { name: 'Request access' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create an account' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
     expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/login')
@@ -128,7 +134,7 @@ describe('SignInPage in LOCAL_DEV_MODE', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input)
         if (url === '/api/auth/config')
-          return json({ enabled: true, request_email: '', local_dev: true })
+          return json({ enabled: true, local_dev: true })
         if (url === '/api/auth/login') {
           signedIn = true
           return json(USER)

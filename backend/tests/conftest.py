@@ -42,7 +42,7 @@ class ScriptedChatModel(BaseChatModel):
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedChatModel":
         return self
 
-    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):
+    def with_structured_output(self, schema: type[BaseModel], **kwargs: Any):  # ty: ignore[incompatible-method-override]
         def run(messages: Any) -> Any:
             self.structured_calls.append({"schema": schema, "kwargs": kwargs, "input": messages})
             answer = self.structured
@@ -102,8 +102,9 @@ def accounts_off(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config, "SUPABASE_URL", "")
     monkeypatch.setattr(config, "SUPABASE_ANON_KEY", "")
     monkeypatch.setattr(config, "SUPABASE_SERVICE_ROLE_KEY", "")
-    monkeypatch.setattr(config, "ACCESS_REQUEST_EMAIL", "")
     monkeypatch.setattr(config, "OWNER_EMAIL", "")
+    monkeypatch.setattr(config, "GCP_OAUTH_CLIENT_ID", "")
+    monkeypatch.setattr(config, "GCP_OAUTH_SECRET", "")
     monkeypatch.setattr(config, "LOCAL_DEV_MODE", False)
 
 
@@ -112,8 +113,22 @@ def email_off(monkeypatch: pytest.MonkeyPatch):
     """Never let tests send email, or start the digest thread, whatever `.env` holds."""
     import config
 
-    for name in ("RESEND_API_KEY", "DIGEST_FROM_EMAIL", "APP_BASE_URL"):
+    for name in (
+        "RESEND_API_KEY",
+        "DIGEST_FROM_EMAIL",
+        "APP_BASE_URL",
+        "PERMISSION_REQUEST_RECIPIENT",
+    ):
         monkeypatch.setattr(config, name, "")
+
+
+@pytest.fixture(autouse=True)
+def apollo_off(monkeypatch: pytest.MonkeyPatch):
+    """Never let tests spend Apollo credits, whatever `.env` holds."""
+    import config
+
+    monkeypatch.setattr(config, "APOLLO_API_KEY", "")
+    monkeypatch.setattr(config, "APOLLO_MAX_LOOKUPS_PER_DAY", 25)
 
 
 @pytest.fixture(autouse=True)

@@ -59,7 +59,8 @@ def trafilatura_markdown(html: bytes | str, url: str) -> str:
 
 
 def trafilatura_title(html: bytes | str, url: str) -> str | None:
-    meta = trafilatura.extract_metadata(html, default_url=url)
+    # trafilatura takes bytes too; only its annotation leaves them out.
+    meta = trafilatura.extract_metadata(html, default_url=url)  # ty: ignore[invalid-argument-type]
     return meta.title if meta is not None and meta.title else None
 
 
@@ -76,7 +77,7 @@ def html_to_markdown(html: str, url: str | None = None) -> str:
 def _strip_chrome(soup: BeautifulSoup) -> Tag:
     for tag in soup.find_all(_CHROME_TAGS):
         tag.decompose()
-    for tag in soup.find_all(attrs={"role": True}):
+    for tag in soup.find_all(role=True):
         if not tag.decomposed and str(tag.get("role", "")).lower() in _CHROME_ROLES:
             tag.decompose()
     for tag in soup.find_all(True):
@@ -85,8 +86,8 @@ def _strip_chrome(soup: BeautifulSoup) -> Tag:
         ident = " ".join([str(tag.get("id", "")), *map(str, tag.get("class") or [])])
         if ident.strip() and _COOKIE.search(ident):
             tag.decompose()
-    main = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup
-    return main  # type: ignore[return-value]
+    main = soup.find("main") or soup.find(role="main") or soup.body or soup
+    return main
 
 
 def cleaned_full_markdown(html: bytes | str, url: str) -> str:

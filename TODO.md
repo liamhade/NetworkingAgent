@@ -17,11 +17,19 @@
 - [ ] (**Job queue for background searches**) Move background searches off in-memory threads onto a persistent job queue so they survive restarts and work with more than one server process (plan alongside the Supabase migration).
 
 - [ ] (**Add sign-in so users can use accounts**) 
-    - [ ] Store account information on Supabase
-    - [ ] Support Google OAuth (I'll need to create the GCP project for this)
-    - [ ] Support username and password sign-in
+    - [x] Store account information on Supabase
+    - [x] Support Google OAuth (I'll need to create the GCP project for this)
+    - [x] Support username and password sign-in
 
 ## Done
+
+- [x] (**Google sign-in**) "Continue with Google" on the sign-in page, with the owner's approval still required (issue #8).
+
+- [x] (**request access from the site**) Anyone can create an account and sign in; unapproved users get a "Request access" button that emails the owner Confirm / Deny links through Resend (issue #9).
+
+- [x] (**get email (Apollo)**) A "Get email" button on each person looks up their work email with Apollo on demand (`APOLLO_API_KEY`); results are saved and lookups are capped per day (issue #2).
+
+- [x] (**pre-commit checks**) Ruff, ty and complexipy run on the backend before every commit (issue #7). See "Pre-commit hooks" in the README.
 
 - [x] (**live search runs**) Run the real search pipeline from the codebase and read the results by hand, without the deployed app. See `backend/tests/live/README.md`.
 

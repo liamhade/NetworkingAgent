@@ -58,7 +58,7 @@ def worker(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(google_serp, "GoogleSerpSession", factory)
     w = tools._GoogleWorker(cache_ttl=60)
-    w.sessions = sessions
+    w.sessions = sessions  # ty: ignore[missing-attribute]
     yield w
     w.close()
 

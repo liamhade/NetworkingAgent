@@ -38,71 +38,91 @@ BUILTIN_PER_QUERY = 15
 """Jobs asked of one BuiltInNYC / Conservation Job Board query (the tools' default)."""
 
 
+def _builtin_searches(plan: SearchPlan) -> list[JobSearch]:
+    """The planned BuiltInNYC searches."""
+    searches: list[JobSearch] = []
+    for q in plan.builtin_jobs:
+        job_filter = JobFilter(
+            search=q.search.strip() or None,
+            category=q.category,
+            experience_levels=q.experience_levels,
+            remote_preferences=q.remote_preferences,
+        )
+        searches.append(
+            (
+                "builtin_nyc",
+                BUILTIN_PER_QUERY,
+                "builtin_jobs",
+                f"BuiltInNYC jobs for “{short(q.search or 'all roles')}”",
+                q.model_dump(mode="json"),
+                lambda n, f=job_filter: tools.builtin_jobs(f, n),
+            )
+        )
+    return searches
+
+
+def _conservation_searches(plan: SearchPlan) -> list[JobSearch]:
+    """The planned Conservation Job Board searches."""
+    searches: list[JobSearch] = []
+    for q in plan.conservation_jobs:
+        conservation_filter = ConservationJobFilter(
+            keyword=q.keyword.strip() or None,
+            categories=q.categories,
+            locations=q.locations,
+            experience_levels=q.experience_levels,
+        )
+        what = q.keyword or ", ".join(q.categories) or "all roles"
+        searches.append(
+            (
+                "conservation",
+                BUILTIN_PER_QUERY,
+                "conservation_jobs",
+                f"Conservation Job Board for “{short(what)}”",
+                q.model_dump(mode="json"),
+                lambda n, f=conservation_filter: tools.conservation_jobs(f, n),
+            )
+        )
+    return searches
+
+
+def _usajobs_searches(plan: SearchPlan) -> list[JobSearch]:
+    """The planned USAJOBS searches."""
+    searches: list[JobSearch] = []
+    for uq in plan.usajobs:
+        location = uq.location.strip()
+        remote = location.lower() == "remote"
+        usajobs_filter = UsajobsFilter(
+            keyword=uq.keywords.strip() or None,
+            location=None if remote else location or None,
+            agencies=uq.agencies,
+            remote=True if remote else None,
+        )
+        what = uq.keywords or ", ".join(uq.agencies) or "federal jobs"
+        searches.append(
+            (
+                "usajobs",
+                config.USAJOBS_RESULTS,
+                "usajobs",
+                f"USAJOBS for “{short(what)}”",
+                uq.model_dump(mode="json"),
+                lambda n, f=usajobs_filter: tools.usajobs_jobs(f, n),
+            )
+        )
+    return searches
+
+
 def _job_searches(plan: SearchPlan, boards: BoardsConfig) -> list[JobSearch]:
     """Every planned job search of a board that is on, in order. Searches of boards that
     are off (or unavailable) are never built, whatever the plan says."""
     searches: list[JobSearch] = []
     if is_on(boards, "builtin_nyc"):
-        for q in plan.builtin_jobs:
-            job_filter = JobFilter(
-                search=q.search.strip() or None,
-                category=q.category,
-                experience_levels=q.experience_levels,
-                remote_preferences=q.remote_preferences,
-            )
-            searches.append(
-                (
-                    "builtin_nyc",
-                    BUILTIN_PER_QUERY,
-                    "builtin_jobs",
-                    f"BuiltInNYC jobs for “{short(q.search or 'all roles')}”",
-                    q.model_dump(mode="json"),
-                    lambda n, f=job_filter: tools.builtin_jobs(f, n),
-                )
-            )
+        searches += _builtin_searches(plan)
     if is_on(boards, "conservation"):
-        for q in plan.conservation_jobs:
-            conservation_filter = ConservationJobFilter(
-                keyword=q.keyword.strip() or None,
-                categories=q.categories,
-                locations=q.locations,
-                experience_levels=q.experience_levels,
-            )
-            what = q.keyword or ", ".join(q.categories) or "all roles"
-            searches.append(
-                (
-                    "conservation",
-                    BUILTIN_PER_QUERY,
-                    "conservation_jobs",
-                    f"Conservation Job Board for “{short(what)}”",
-                    q.model_dump(mode="json"),
-                    lambda n, f=conservation_filter: tools.conservation_jobs(f, n),
-                )
-            )
+        searches += _conservation_searches(plan)
     if is_on(boards, "usajobs"):
-        for uq in plan.usajobs:
-            location = uq.location.strip()
-            remote = location.lower() == "remote"
-            usajobs_filter = UsajobsFilter(
-                keyword=uq.keywords.strip() or None,
-                location=None if remote else location or None,
-                agencies=uq.agencies,
-                remote=True if remote else None,
-            )
-            what = uq.keywords or ", ".join(uq.agencies) or "federal jobs"
-            searches.append(
-                (
-                    "usajobs",
-                    config.USAJOBS_RESULTS,
-                    "usajobs",
-                    f"USAJOBS for “{short(what)}”",
-                    uq.model_dump(mode="json"),
-                    lambda n, f=usajobs_filter: tools.usajobs_jobs(f, n),
-                )
-            )
+        searches += _usajobs_searches(plan)
     if is_on(boards, "google"):
-        for query in plan.google_queries:
-            searches.append(google_job_search(query))
+        searches += [google_job_search(query) for query in plan.google_queries]
     return searches
 
 
@@ -124,6 +144,32 @@ JobRunner = Callable[[JobSearch], int]
 def _ats_allowance(max_jobs: int) -> int:
     """Boards a provider may read for `max_jobs` jobs (`ATS_JOBS_PER_BOARD` jobs each)."""
     return math.ceil(max_jobs / config.ATS_JOBS_PER_BOARD)
+
+
+def _search_boards(
+    label: str,
+    args: dict[str, str],
+    fetched: set[tuple[str, str]],
+    limit: int,
+    trace: list[TraceStep],
+) -> list[dict]:
+    """One Google search for a provider's boards (`args`: provider, keywords, location), as
+    its own trace step. Returns the first `limit` boards not read yet; none if it failed."""
+    what = f"{label} boards for “{short(args['keywords'])}”"
+    status(f"Searching Google for {what}")
+    found, step = call(
+        "find_jobs",
+        "ats_boards",
+        args,
+        lambda: tools.ats_boards(args["provider"], args["keywords"], args["location"]),
+    )
+    trace.append(step)
+    if found is None:
+        status(f"{what} failed: {short(step.error, 120)}")
+        return []
+    new = [b for b in found if (b["provider"], b["slug"].lower()) not in fetched][:limit]
+    step.note = f"{len(new)} new boards read"
+    return new
 
 
 def _ats_searches(
@@ -150,22 +196,9 @@ def _ats_searches(
             if budget[provider.name] <= 0 or read[provider.name] >= allowed[provider.name]:
                 continue
             keywords, location = q.keywords.strip(), q.location.strip()
-            label = f"{provider.label} boards for “{short(keywords)}”"
-            status(f"Searching Google for {label}")
             args = {"provider": provider.name, "keywords": keywords, "location": location}
-            found, step = call(
-                "find_jobs",
-                "ats_boards",
-                args,
-                lambda p=provider.name, k=keywords, loc=location: tools.ats_boards(p, k, loc),
-            )
-            trace.append(step)
-            if found is None:
-                status(f"{label} failed: {short(step.error, 120)}")
-                continue
-            new = [b for b in found if (b["provider"], b["slug"].lower()) not in fetched]
-            new = new[: allowed[provider.name] - read[provider.name]]
-            step.note = f"{len(new)} new boards read"
+            limit = allowed[provider.name] - read[provider.name]
+            new = _search_boards(provider.label, args, fetched, limit, trace)
             for board in new:
                 if budget[provider.name] <= 0:
                     break

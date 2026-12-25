@@ -14,6 +14,7 @@ import {
 } from '@/api'
 import { PageHeader } from '@/components/page-header'
 import { Icon, type IconName } from '@/components/icon'
+import { PersonEmail } from '@/components/person-email'
 import { PinToggle } from '@/components/pin-toggle'
 import { StatusToggle } from '@/components/status-toggle'
 import { useToast } from '@/utils/use-toast'
@@ -729,6 +730,7 @@ function PersonRow({
           </div>
         </Note>
       )}
+      <PersonEmail personKey={person.key} name={person.name} />
       <Related label="Jobs at this company" items={jobs} onGoTo={onGoTo} />
       <SeenIn sighting={person} onOpenSearch={onOpenSearch} />
     </>

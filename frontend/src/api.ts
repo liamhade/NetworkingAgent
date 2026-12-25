@@ -129,11 +129,26 @@ export type AgentEvent =
 /** Fired on `window` when the API says the session is gone (401), so the app can sign in again. */
 export const UNAUTHORIZED_EVENT = 'na:unauthorized'
 
+/** Fired on `window` when a signed-in user turns out not to be approved (403 with `access`). */
+export const NO_ACCESS_EVENT = 'na:no-access'
+
+/** True for the 403 the server answers an unapproved account (not the admin page's 403). */
+export async function isNoAccess(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false
+  try {
+    return typeof (await response.clone().json()).access === 'string'
+  } catch {
+    return false
+  }
+}
+
 /** `fetch` for `/api` calls: a 401 (outside `/api/auth`) means "signed out". */
 async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(input, init)
   if (response.status === 401 && !input.startsWith('/api/auth/')) {
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+  } else if (await isNoAccess(response)) {
+    window.dispatchEvent(new Event(NO_ACCESS_EVENT))
   }
   return response
 }
@@ -464,55 +479,47 @@ export const listEntities = <K extends EntityKind>(kind: K, signal?: AbortSignal
 export interface AuthConfig {
   /** False in development: everyone is TEST_USER and there is nothing to sign in to. */
   enabled: boolean
-  /** The owner's inbox for access requests; empty if the server doesn't set one. */
-  request_email: string
   /** `LOCAL_DEV_MODE`: any credentials sign in as TEST_USER. */
   local_dev?: boolean
+  /** Where "Continue with Google" goes; empty or absent when it isn't set up. */
+  google_url?: string
 }
 
 export const getAuthConfig = (signal?: AbortSignal) => getJson<AuthConfig>('/api/auth/config', signal)
 
-export type AccessStatus = 'pending' | 'denied'
-
-/** Refused (403) because the owner hasn't approved this email (`pending`) or turned it down. */
-export class AccessError extends Error {
-  access: AccessStatus
-
-  constructor(message: string, access: AccessStatus) {
-    super(message)
-    this.access = access
-  }
-}
-
-async function postAuth(url: string, body: unknown): Promise<Response> {
+async function postAuth(url: string, body: unknown): Promise<void> {
   const response = await apiFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  if (response.ok) return response
-  let detail = `Request failed (${response.status})`
-  let access: unknown
-  try {
-    const parsed = await response.json()
-    if (typeof parsed.detail === 'string') detail = parsed.detail
-    access = parsed.access
-  } catch {
-    // Not JSON; keep the generic message.
-  }
-  if (access === 'pending' || access === 'denied') throw new AccessError(detail, access)
-  throw new Error(detail)
+  if (!response.ok) throw new Error(await errorMessage(response))
 }
 
-export async function signIn(email: string, password: string): Promise<User> {
-  return (await postAuth('/api/auth/login', { email, password })).json()
+/** Sets the session cookies, whether or not the account is approved yet. */
+export const signIn = (email: string, password: string) =>
+  postAuth('/api/auth/login', { email, password })
+
+/** Create an account and sign in. It doesn't request access. */
+export const signUp = (email: string, password: string) =>
+  postAuth('/api/auth/signup', { email, password })
+
+/** Where the signed-in account stands (`GET /api/access`). */
+export interface AccessState {
+  status: 'none' | 'pending' | 'approved' | 'denied'
+  email: string
+  /** The owner was emailed about this request. */
+  emailed: boolean
+  /** ISO time until which no further email is sent; null if one may be sent now. */
+  resend_at: string | null
+  /** Why the email just asked for didn't go. */
+  problem: string
 }
 
-/** Request access. `'pending'` until the owner approves; the user if pre-approved. */
-export async function signUp(email: string, password: string): Promise<User | 'pending'> {
-  const response = await postAuth('/api/auth/signup', { email, password })
-  return response.status === 202 ? 'pending' : response.json()
-}
+export const getAccess = (signal?: AbortSignal) => getJson<AccessState>('/api/access', signal)
+
+/** Ask the owner for access, or remind them. */
+export const requestAccess = () => sendJson<AccessState>('/api/access/request', 'POST', {})
 
 export async function signOut(): Promise<void> {
   await apiFetch('/api/auth/logout', { method: 'POST' })
@@ -538,6 +545,8 @@ export interface AdminUser {
   requested_at: string | null
   decided_at: string | null
   joined_at: string | null
+  /** Google confirmed the account holder owns the address. */
+  google_verified?: boolean
   usage: AdminUsage
 }
 
@@ -645,3 +654,19 @@ export async function deleteDigest(id: string): Promise<void> {
   const response = await apiFetch(`/api/digests/${encodeURIComponent(id)}`, { method: 'DELETE' })
   if (!response.ok) throw new Error(await errorMessage(response))
 }
+
+/** One person's looked-up work email (Apollo); "not found" is remembered too. */
+export interface EmailResult {
+  status: 'found' | 'not_found'
+  email: string
+  /** Apollo's status, e.g. `verified` or `extrapolated`; may be empty. */
+  email_status: string
+  looked_up_at: string
+}
+
+export const getEmails = (signal?: AbortSignal) =>
+  getJson<{ available: boolean; results: Record<string, EmailResult> }>('/api/emails', signal)
+
+/** Find one saved person's work email. Can spend one of the owner's Apollo credits. */
+export const lookupEmail = (key: string) =>
+  sendJson<EmailResult>('/api/emails/lookup', 'POST', { key })

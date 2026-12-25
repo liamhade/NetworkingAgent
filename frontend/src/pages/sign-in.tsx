@@ -1,36 +1,57 @@
-import { useId, useState } from 'react'
-import { AccessError, signIn, signUp } from '@/api'
+import { useEffect, useId, useState } from 'react'
+import { signIn, signUp } from '@/api'
 import { BrandMark } from '@/components/brand-mark'
-import { ACCESS_REQUEST_SUBJECT, accessRequestMailto } from '@/utils/access-request'
+import { GoogleButton } from '@/components/google-button'
 
-type Mode = 'sign-in' | 'request' | 'awaiting'
+type Mode = 'sign-in' | 'sign-up'
 
 const MIN_PASSWORD = 8
 
-interface SignInPageProps {
-  onSignedIn: () => void
-  /** Where access requests are emailed (`ACCESS_REQUEST_EMAIL`); empty if unset. */
-  requestEmail: string
-  /** `LOCAL_DEV_MODE`: any email and password (even empty) sign in as TEST_USER. */
-  localDev?: boolean
+/** The `?signin_error=` codes `/api/auth/google/callback` returns with. */
+const GOOGLE_ERRORS: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled.',
+  expired: 'That Google sign-in expired. Please try again.',
+  unverified: 'Google hasn’t verified that email address, so it can’t be used to sign in.',
+  failed: 'Google sign-in didn’t work. Please try again.',
 }
 
-/** Email + password sign-in, and access requests the owner approves by email. */
-export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignInPageProps) {
+function googleError(): string {
+  const code = new URLSearchParams(window.location.search).get('signin_error')
+  return code ? (GOOGLE_ERRORS[code] ?? GOOGLE_ERRORS.failed) : ''
+}
+
+interface SignInPageProps {
+  onSignedIn: () => void
+  /** `LOCAL_DEV_MODE`: any email and password (even empty) sign in as TEST_USER. */
+  localDev?: boolean
+  /** Where "Continue with Google" goes; empty hides the button. */
+  googleUrl?: string
+}
+
+/** Sign-in and account creation, by password or Google. Access is asked for afterwards. */
+export function SignInPage({ onSignedIn, localDev = false, googleUrl = '' }: SignInPageProps) {
   const [mode, setMode] = useState<Mode>('sign-in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(googleError)
   const [busy, setBusy] = useState(false)
   const ids = { email: useId(), password: useId(), hint: useId() }
 
-  const requesting = mode === 'request'
+  const creating = mode === 'sign-up'
   const canSubmit =
     !busy &&
     (localDev ||
       (email.trim() !== '' &&
         password !== '' &&
-        (!requesting || password.length >= MIN_PASSWORD)))
+        (!creating || password.length >= MIN_PASSWORD)))
+
+  // Shown once: a reload shouldn't repeat it.
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (!url.searchParams.has('signin_error')) return
+    url.searchParams.delete('signin_error')
+    window.history.replaceState(null, '', url)
+  }, [])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -38,15 +59,9 @@ export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignI
     setBusy(true)
     setError('')
     try {
-      if (requesting) {
-        const result = await signUp(email.trim(), password)
-        if (result === 'pending') return setMode('awaiting')
-      } else {
-        await signIn(email.trim(), password)
-      }
+      await (creating ? signUp : signIn)(email.trim(), password)
       onSignedIn()
     } catch (err) {
-      if (err instanceof AccessError && err.access === 'pending') return setMode('awaiting')
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')
     } finally {
       setBusy(false)
@@ -59,44 +74,6 @@ export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignI
     setPassword('')
   }
 
-  if (mode === 'awaiting') {
-    const address = email.trim()
-    return (
-      <main className="auth-page">
-        <div className="card auth-card">
-          <h1>Confirm your email</h1>
-          {requestEmail ? (
-            <>
-              <p className="hint">
-                One last step: send a short email from <strong>{address}</strong>. Sending it from
-                that address is how we confirm it&rsquo;s yours. You can sign in once your request
-                is approved.
-              </p>
-              <a className="btn pri auth-submit" href={accessRequestMailto(requestEmail, address)}>
-                Send the request email
-              </a>
-              <p className="hint">
-                If no email opens, write to <strong>{requestEmail}</strong> from {address} with the
-                subject &ldquo;{ACCESS_REQUEST_SUBJECT}&rdquo;.
-              </p>
-            </>
-          ) : (
-            <p className="hint">
-              Ask the person who runs this app to approve <strong>{address}</strong>. You can sign
-              in once they have.
-            </p>
-          )}
-          <p className="auth-switch">
-            Approved already?{' '}
-            <button type="button" className="link-btn" onClick={() => switchTo('sign-in')}>
-              Sign in
-            </button>
-          </p>
-        </div>
-      </main>
-    )
-  }
-
   return (
     <main className="auth-page">
       <form className="card auth-card" onSubmit={submit} noValidate>
@@ -105,8 +82,8 @@ export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignI
           enishi
         </h1>
         <p className="hint">
-          {requesting
-            ? 'Choose a password and request access. You’ll then email us from this address to confirm it.'
+          {creating
+            ? 'Create an account, then request access.'
             : 'Sign in to find companies, jobs and people to connect with.'}
         </p>
         {localDev && (
@@ -131,13 +108,13 @@ export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignI
           <input
             id={ids.password}
             type="password"
-            autoComplete={requesting ? 'new-password' : 'current-password'}
+            autoComplete={creating ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            aria-describedby={requesting ? ids.hint : undefined}
+            aria-describedby={creating ? ids.hint : undefined}
             required
           />
-          {requesting && (
+          {creating && (
             <div className="hint" id={ids.hint}>
               At least {MIN_PASSWORD} characters.
             </div>
@@ -151,18 +128,25 @@ export function SignInPage({ onSignedIn, requestEmail, localDev = false }: SignI
         )}
 
         <button className="btn pri auth-submit" type="submit" disabled={!canSubmit}>
-          {busy ? 'Please wait…' : requesting ? 'Request access' : 'Sign in'}
+          {busy ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}
         </button>
+
+        {!localDev && googleUrl && (
+          <>
+            <p className="auth-or">or</p>
+            <GoogleButton href={googleUrl} />
+          </>
+        )}
 
         {!localDev && (
           <p className="auth-switch">
-            {requesting ? 'Already approved?' : 'New here?'}{' '}
+            {creating ? 'Have an account?' : 'New here?'}{' '}
             <button
               type="button"
               className="link-btn"
-              onClick={() => switchTo(requesting ? 'sign-in' : 'request')}
+              onClick={() => switchTo(creating ? 'sign-in' : 'sign-up')}
             >
-              {requesting ? 'Sign in' : 'Request access'}
+              {creating ? 'Sign in' : 'Create an account'}
             </button>
           </p>
         )}

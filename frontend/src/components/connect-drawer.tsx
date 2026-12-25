@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/icon'
+import { PersonEmail } from '@/components/person-email'
 import { StatusToggle } from '@/components/status-toggle'
 import { useToast } from '@/utils/use-toast'
 import { cx } from '@/utils/cx'
@@ -129,6 +130,7 @@ export function ConnectDrawer({ person, connected, onToggleConnected, onClose }:
               </button>
             </header>
             <div className="dbody">
+              <PersonEmail personKey={person.key} name={person.name} />
               {person.alignment && (
                 <div className="note p">
                   <div className="lab">Why connect</div>

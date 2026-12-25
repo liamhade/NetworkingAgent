@@ -103,5 +103,5 @@ def test_conservation_experience_becomes_years(monkeypatch: pytest.MonkeyPatch) 
         experience = "0 - 1 year"
 
     monkeypatch.setattr(tools.conservation_api, "get_jobs", lambda *_: [Posting()])
-    (job,) = tools.conservation_jobs(None)  # type: ignore[arg-type]
+    (job,) = tools.conservation_jobs(None)  # ty: ignore[invalid-argument-type]
     assert job["years_required"] == "0-1 years"

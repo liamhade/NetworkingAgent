@@ -467,6 +467,14 @@ select.auto{width:auto}
 .auth-card .alert{margin:0}
 .auth-submit{width:100%;margin-top:4px}
 .auth-switch{margin:0;font-size:14px;color:var(--text2);text-align:center}
+.auth-mark{margin:0;font:600 18px var(--head);color:var(--text2)}
+.auth-card .hint strong{overflow-wrap:anywhere}
+.auth-or{display:flex;align-items:center;gap:10px;margin:0;font-size:13px;color:var(--text2)}
+.auth-or::before,.auth-or::after{content:'';flex:1;border-top:1px solid var(--border)}
+/* Google's own colours, not theme tokens: its branding guidelines fix them. */
+.google-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;padding:0 12px;border:1px solid #747775;border-radius:10px;background:#FFFFFF;color:#1F1F1F;font:500 14px/20px 'Google Sans','Roboto',var(--ui);text-decoration:none}
+.google-btn:hover{box-shadow:var(--shadow)}
+:root[data-theme=dark] .google-btn{background:#131314;border-color:#8E918F;color:#E3E3E3}
 .link-btn{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--accent-h);text-decoration:underline;cursor:pointer}
 .related{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .rel-lab{font-weight:700;font-size:12.5px;color:var(--text2);text-transform:uppercase;letter-spacing:.05em}
@@ -688,3 +696,9 @@ section.digest{margin-bottom:14px}
 /* The goal guessed from a resume (pages/hero.tsx) */
 .goal-guess{margin-top:-8px}
 div.goal-guess{display:grid;gap:8px;justify-items:start}
+
+/* A person's looked-up email ("Get email"). */
+.pemail{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.pemail a{font-weight:600;overflow-wrap:anywhere}
+.pemail.none{color:var(--text2)}
+.pemail .err{color:var(--danger);font-size:12.5px;font-weight:600}

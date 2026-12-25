@@ -1,0 +1,38 @@
+# Backend Python checks. Setup and usage: README.md ("Pre-commit hooks").
+# research/ is left out: one-off scripts, several of which refer to code that no longer exists.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        types_or: [python, pyi]
+        files: ^backend/
+      - id: ruff-format
+        types_or: [python, pyi]
+        files: ^backend/
+
+  - repo: local
+    hooks:
+      # Not astral-sh/ty-pre-commit: that runs `uv check`, which needs a uv project, and the
+      # backend lists its dependencies in requirements.txt. This builds a cached, isolated
+      # environment from that file, so it works on a fresh clone without backend/.venv.
+      # ty's settings (search paths, Python version) are in backend/pyproject.toml.
+      - id: ty
+        name: ty
+        language: python
+        additional_dependencies: [uv==0.13.17]
+        # The script holds the command and the ty version.
+        entry: python tools/pre-commit/ty_check.py
+        pass_filenames: false # A change in one file can break the types in another.
+        always_run: true # So does deleting one, which a `files` filter would not see.
+        files: ^(backend|tools/pre-commit)/
+
+  - repo: https://github.com/rohaquinlop/complexipy-pre-commit
+    rev: v9.0.0
+    hooks:
+      # Cognitive complexity, at the default threshold of 15.
+      - id: complexipy
+        args: [--failed] # Only print the functions over the limit.
+        types_or: [python, pyi]
+        files: ^backend/

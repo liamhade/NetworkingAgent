@@ -15,8 +15,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlencode, urljoin
 
+from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
-from playwright.sync_api import sync_playwright
 
 from .models import SearchResponse, SearchResult
 from .parser import parse_meta_refresh, parse_results
@@ -52,9 +52,15 @@ class GoogleSerpSession:
 
     def __init__(self) -> None:
         self.profile_dir = default_profile_dir()
-        self._pw = None
-        self._context = None
-        self._page = None
+        self._pw: Playwright | None = None
+        self._context: BrowserContext | None = None
+        self._page: Page | None = None
+
+    @property
+    def _tab(self) -> Page:
+        """The open page. Only valid while Chrome is running."""
+        assert self._page is not None, "Chrome is not running"
+        return self._page
 
     def start(self) -> "GoogleSerpSession":
         """Launch Chrome (off-screen). Does nothing if it is already running."""
@@ -103,7 +109,7 @@ class GoogleSerpSession:
         Raises:
             CaptchaTimeoutError: A CAPTCHA appeared and was not solved in time.
         """
-        tab = self.start()._page
+        tab = self.start()._tab
         url = "https://www.google.com/search?" + urlencode({"q": query, "hl": "en"})
         # The results are server-rendered, so they are in the DOM well before
         # 'load' (images, scripts). Don't wait for 'networkidle' at all: results
@@ -141,13 +147,13 @@ class GoogleSerpSession:
         returning a page with a meta refresh of a few seconds. That delay is
         honoured rather than skipped.
         """
-        response = self.start()._page.request.get(google_url, max_redirects=0)
+        response = self.start()._tab.request.get(google_url, max_redirects=0)
         if response.status in _REDIRECT_STATUSES:
             return response.headers.get("location")
         refresh = parse_meta_refresh(response.text())
         if refresh and depth < 3:
             delay, next_url = refresh
-            self._page.wait_for_timeout(delay * 1000)
+            self._tab.wait_for_timeout(delay * 1000)
             return self._resolve_url(urljoin(google_url, next_url), depth + 1)
         return None
 
@@ -158,11 +164,11 @@ class GoogleSerpSession:
         )
         self._move_window(100, 100, bring_to_front=True)
         try:
-            self._page.wait_for_url(
+            self._tab.wait_for_url(
                 lambda u: "/search?" in u and "/sorry/" not in u,
                 timeout=CAPTCHA_TIMEOUT_S * 1000,
             )
-            self._page.wait_for_load_state("load", timeout=30_000)
+            self._tab.wait_for_load_state("load", timeout=30_000)
         except PlaywrightTimeout as e:
             raise CaptchaTimeoutError("CAPTCHA was not solved in time") from e
         finally:
@@ -170,16 +176,17 @@ class GoogleSerpSession:
 
     def _accept_consent(self) -> None:
         for label in ("Accept all", "I agree", "Reject all"):
-            button = self._page.get_by_role("button", name=label)
+            button = self._tab.get_by_role("button", name=label)
             if button.count():
                 button.first.click()
-                self._page.wait_for_load_state("load", timeout=30_000)
+                self._tab.wait_for_load_state("load", timeout=30_000)
                 return
 
     def _move_window(self, left: int, top: int, bring_to_front: bool) -> None:
         """Move the Chrome window through CDP. Best effort."""
         try:
-            cdp = self._context.new_cdp_session(self._page)
+            assert self._context is not None, "Chrome is not running"
+            cdp = self._context.new_cdp_session(self._tab)
             window_id = cdp.send("Browser.getWindowForTarget")["windowId"]
             # A maximized/minimized window ignores bounds, so restore it first.
             cdp.send(
@@ -195,6 +202,6 @@ class GoogleSerpSession:
             )
             cdp.detach()
             if bring_to_front:
-                self._page.bring_to_front()
+                self._tab.bring_to_front()
         except Exception as e:
             log.debug("Could not move browser window: %s", e)

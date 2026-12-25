@@ -28,6 +28,8 @@ from pathlib import Path
 from dotenv import dotenv_values
 from scenarios import BACKGROUND
 
+from pipeline.state import PipelineState
+
 ROOT = Path(__file__).resolve().parents[3]
 OTHER = [
     ("Software Engineer", "Rentwise builds payment software for landlords."),
@@ -148,7 +150,7 @@ def run_version(src: str, runs: int) -> list[dict]:
             if "plan" not in planned:
                 sys.exit(planned["error"])
             jobs = [JobPosting(**row) for row in pool(name)]
-            state = {
+            state: PipelineState = {
                 "request": request,
                 "plan": planned["plan"],
                 "postings": jobs,

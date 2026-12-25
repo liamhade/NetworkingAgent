@@ -1,5 +1,8 @@
 # Plan: access requests by email (replaces invite codes)
 
+> Superseded: the email-from-your-own-address step was replaced by the sign-in refactor (issue #9,
+> `docs/sign-in-refactor/plan.md`).
+
 ## Ask
 
 Instead of invite codes, people send the owner an email so the owner can confirm the address

@@ -25,6 +25,22 @@ def first_run(schedule: Schedule, now: datetime) -> tuple[date, datetime]:
     return _today(schedule, first), first
 
 
+def _next_monthly(schedule: Schedule, anchor: date, start: date, after: datetime) -> datetime:
+    """`next_run` for a monthly schedule, looking from `start` on. A day the month doesn't
+    have (the 31st) means its last day."""
+    every = schedule.every
+    months = (start.year - anchor.year) * 12 + start.month - anchor.month
+    count = months // every
+    while True:
+        index = anchor.month - 1 + count * every
+        year, month = anchor.year + index // 12, index % 12 + 1
+        last = calendar.monthrange(year, month)[1]
+        run = _at(schedule, date(year, month, min(schedule.day_of_month, last)))
+        if run > after:
+            return run
+        count += 1
+
+
 def next_run(schedule: Schedule, anchor: date, after: datetime) -> datetime:
     """The first run strictly later than `after`."""
     every = schedule.every
@@ -34,16 +50,7 @@ def next_run(schedule: Schedule, anchor: date, after: datetime) -> datetime:
 
     start = max(anchor, _today(schedule, after))
     if schedule.unit == "month":
-        months = (start.year - anchor.year) * 12 + start.month - anchor.month
-        count = months // every
-        while True:
-            index = anchor.month - 1 + count * every
-            year, month = anchor.year + index // 12, index % 12 + 1
-            last = calendar.monthrange(year, month)[1]
-            run = _at(schedule, date(year, month, min(schedule.day_of_month, last)))
-            if run > after:
-                return run
-            count += 1
+        return _next_monthly(schedule, anchor, start, after)
 
     monday = anchor - timedelta(days=anchor.weekday())
     day = start

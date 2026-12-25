@@ -203,6 +203,8 @@ class FakeSources:
     """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, default_people: int = 3) -> None:
+        self.asked: list[tuple[str, str]] = []
+        """For tests that record which (company, keywords) searches ran."""
         self.jobs: list[dict] | Exception = [
             {
                 "title": f"Data Analyst at {c}",

@@ -64,6 +64,22 @@ def truncate(result: PageResult, max_chars: int) -> PageResult:
     return result.model_copy(update={"markdown": cut.rstrip(), "truncated": True})
 
 
+def _rendered(url: str) -> PageResult:
+    """The page as a browser shows it."""
+    log.info("Static extraction of %s looks empty; rendering in a browser", url)
+    final_url, rendered = browser.render(url)
+    result = methods.static_from_html(url, final_url, rendered)
+    result = result.model_copy(update={"method": "browser"})
+    if looks_empty(result.markdown):
+        # Short pages are legitimate; prefer whichever conversion kept more text.
+        full_md = cleaned_full_markdown(rendered, final_url)
+        if len(full_md) > len(result.markdown):
+            result = result.model_copy(update={"markdown": full_md, "method": "browser+full"})
+    if not result.markdown.strip():
+        raise ReadPageError(f"No readable content at {url}")
+    return result
+
+
 def _generic(url: str) -> PageResult:
     """Static fetch + trafilatura, with JSON-LD / browser / cleaned-full fallbacks."""
     f = fetch_mod.fetch(url)
@@ -73,22 +89,11 @@ def _generic(url: str) -> PageResult:
             return methods.jsonld_from_html(url, f.final_url, f.content)
         except MethodUnavailable:
             pass
-        if not browser.enabled():
-            if result.markdown.strip():
-                return result
-            raise ReadPageError(f"No readable content at {url} without a browser")
-        log.info("Static extraction of %s looks empty; rendering in a browser", url)
-        final_url, rendered = browser.render(url)
-        result = methods.static_from_html(url, final_url, rendered)
-        result = result.model_copy(update={"method": "browser"})
-        if looks_empty(result.markdown):
-            # Short pages are legitimate; prefer whichever conversion kept more text.
-            full_md = cleaned_full_markdown(rendered, final_url)
-            if len(full_md) > len(result.markdown):
-                result = result.model_copy(update={"markdown": full_md, "method": "browser+full"})
-        if not result.markdown.strip():
-            raise ReadPageError(f"No readable content at {url}")
-        return result
+        if browser.enabled():
+            return _rendered(url)
+        if result.markdown.strip():
+            return result
+        raise ReadPageError(f"No readable content at {url} without a browser")
     full_md = cleaned_full_markdown(f.content, f.final_url)
     if prefers_full(result.markdown, full_md, f.content):
         log.info("trafilatura dropped card headings on %s; using cleaned-full", url)

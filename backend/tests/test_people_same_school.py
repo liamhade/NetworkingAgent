@@ -5,6 +5,7 @@
 import pytest
 from fastapi.testclient import TestClient
 from pipeline_fakes import REQUEST, FakeSources, alumnus, compiled, notes_for
+from search_helpers import saved_trace
 
 import config
 import server
@@ -32,7 +33,12 @@ class NotesModel:
     def invoke(self, messages, config):
         self.purposes.append(config["metadata"]["llm_purpose"])
         text = messages[1].content
-        found = [p for people in self.sources.school_people.values() for p in people]
+        found = [
+            p
+            for people in self.sources.school_people.values()
+            if isinstance(people, list)
+            for p in people
+        ]
         return notes_for([p for p in found if p["url"] in text])
 
 
@@ -75,7 +81,7 @@ def test_searches_only_the_users_school_and_marks_alumni(sources, model) -> None
     shared = sorted(p["shared_background"] for p in response.json()["people"])
     assert shared == ["", f"Same school: {SCHOOL}", f"Same school: {SCHOOL}"]
     assert model.purposes == ["find_people_on_demand"]
-    trace = history.get_search("TEST_USER", saved).trace
+    trace = saved_trace(saved)
     assert trace[0].step == "find_people_same_school"
 
 

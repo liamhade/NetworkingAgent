@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CompanyResult, PersonResult } from '@/api'
 import { FindPeopleButton, FindPeopleSearch } from '@/components/find-people-button'
 import { Icon } from '@/components/icon'
+import { PersonEmail } from '@/components/person-email'
 import { PinToggle } from '@/components/pin-toggle'
 import { StatusToggle } from '@/components/status-toggle'
 import { cx } from '@/utils/cx'
@@ -85,6 +86,7 @@ function PersonRow({
           {person.alignment}
         </div>
       )}
+      <PersonEmail personKey={person.key} name={person.name} />
       <div className="crosslink">
         <button type="button" className="xlink per" onClick={() => ctx.message(person, company)}>
           <Icon name="send" />

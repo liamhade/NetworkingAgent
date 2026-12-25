@@ -22,7 +22,7 @@ from datetime import date
 from schemas import SearchRequest
 
 _YEARS = re.compile(r"\b(\d{1,2})\s*\+?\s*(?:years?|yrs?)\b", re.IGNORECASE)
-_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_MONTHS: tuple[str, ...] = tuple("jan feb mar apr may jun jul aug sep oct nov dec".split())
 _DATE = r"(?:(?P<{n}m>[A-Za-z]{{3,9}})\.?,?\s+)?(?P<{n}y>(?:19|20)\d\d)"
 _RANGE = re.compile(
     _DATE.format(n="s")
@@ -60,41 +60,61 @@ def _point(match: re.Match[str], name: str) -> tuple[int, int]:
     return year, _month(match.group(f"{name}m")) or 7
 
 
-def _work_intervals(text: str, today: date) -> tuple[list[tuple[int, int]], bool]:
-    """Month-index intervals (year * 12 + month) of the non-student date ranges in `text`,
-    and whether it also has student ranges (a degree, an internship)."""
-    now = today.year * 12 + today.month
-    lines = text.splitlines()
+def _month_index(match: re.Match[str], name: str) -> int:
+    """`_point` as year * 12 + month."""
+    year, month = _point(match, name)
+    return year * 12 + month
+
+
+def _range_context(lines: list[str], i: int) -> str:
+    """What the date range on line `i` belongs to: the line itself, plus the one above when
+    the range stands almost alone ("Software Engineer" / "Nov 2025 - present")."""
+    line = lines[i]
+    if len(_RANGE.sub("", line).split()) < 3 and i > 0:
+        return f"{lines[i - 1]} {line}"
+    return line
+
+
+def _range_intervals(lines: list[str], now: int) -> tuple[list[tuple[int, int]], bool]:
+    """Intervals of the "start - end" ranges, and whether any range is a student one."""
     found: list[tuple[int, int]] = []
     student = False
     for i, line in enumerate(lines):
         for match in _RANGE.finditer(line):
-            context = line
-            if len(_RANGE.sub("", line).split()) < 3 and i > 0:
-                context = f"{lines[i - 1]} {line}"  # "Software Engineer" / "Nov 2025 - present"
-            if _NOT_WORK.search(context):
+            if _NOT_WORK.search(_range_context(lines, i)):
                 student = True
                 continue
-            sy, sm = _point(match, "s")
-            start = sy * 12 + sm
-            if match.group("now"):
-                end = now
-            else:
-                ey, em = _point(match, "e")
-                end = min(ey * 12 + em, now)
+            start = _month_index(match, "s")
+            end = now if match.group("now") else min(_month_index(match, "e"), now)
             if end > start:
                 found.append((start, end))
+    return found, student
+
+
+def _since_intervals(lines: list[str], now: int) -> tuple[list[tuple[int, int]], bool]:
+    """The same for "since <date>", which runs until now."""
+    found: list[tuple[int, int]] = []
+    student = False
     for line in lines:
         for match in _SINCE.finditer(line):
             clause = re.split(r"[.;!?]", line[: match.start()])[-1]  # words before "since"
             if _NOT_WORK.search(clause):
                 student = True
                 continue
-            start = _point(match, "s")
-            start_index = start[0] * 12 + start[1]
-            if now > start_index:
-                found.append((start_index, now))
+            start = _month_index(match, "s")
+            if now > start:
+                found.append((start, now))
     return found, student
+
+
+def _work_intervals(text: str, today: date) -> tuple[list[tuple[int, int]], bool]:
+    """Month-index intervals (year * 12 + month) of the non-student date ranges in `text`,
+    and whether it also has student ranges (a degree, an internship)."""
+    now = today.year * 12 + today.month
+    lines = text.splitlines()
+    ranges, student_range = _range_intervals(lines, now)
+    since, student_since = _since_intervals(lines, now)
+    return ranges + since, student_range or student_since
 
 
 def _months_covered(intervals: list[tuple[int, int]]) -> int:

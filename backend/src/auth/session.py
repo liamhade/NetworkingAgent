@@ -3,15 +3,19 @@
 `SessionMiddleware` reads the cookies on every `/api` request (except `/api/auth/*`, which
 set them), finds the signed-in Supabase user, checks the owner approved them (`access`),
 refreshes an expired access token with the refresh cookie, and re-sets the cookies on the
-response. It is middleware, not a
-dependency, because a dependency can't add cookies to a `StreamingResponse`.
+response. It is middleware, not a dependency, because a dependency can't add cookies to a
+`StreamingResponse`.
 `current_user` is the FastAPI dependency the endpoints use.
+
+A signed-in user the owner hasn't approved is refused (403, with their `access` status) on
+every path but `OPEN_TO_UNAPPROVED`, and kept in a slot of their own that only `account_user`
+reads, so no other dependency can ever return them.
 """
 
 import hashlib
 import threading
 import time
-from typing import Any
+from typing import Any, NoReturn
 
 import anyio
 from fastapi import HTTPException, Request
@@ -37,6 +41,13 @@ VERIFIED_TTL_S = 60.0
 """How long a checked access token is trusted before asking Supabase again."""
 
 _STATE_KEY = "auth_user"
+_UNAPPROVED_KEY = "auth_unapproved_user"
+OPEN_TO_UNAPPROVED = frozenset({"/api/health", "/api/access", "/api/access/request"})
+NOT_APPROVED = {
+    "none": "You don't have access yet.",
+    "pending": "Your access request is waiting for approval.",
+    "denied": "Your access request wasn't approved.",
+}
 _verified: dict[str, tuple[float, SupabaseUser]] = {}
 _verified_lock = threading.Lock()
 
@@ -65,6 +76,13 @@ def user_for_token(token: str) -> SupabaseUser | None:
 def forget_token(token: str) -> None:
     with _verified_lock:
         _verified.pop(_token_key(token), None)
+
+
+def forget_user(user_id: str) -> None:
+    """Drop a user's cached tokens, after their sessions were revoked."""
+    with _verified_lock:
+        for key in [k for k, (_, user) in _verified.items() if user.id == user_id]:
+            del _verified[key]
 
 
 def is_secure(request: Request) -> bool:
@@ -120,16 +138,27 @@ def _resolve(access: str | None, refresh: str | None) -> tuple[SupabaseUser | No
     return None, None
 
 
-def _resolve_approved(token: str | None, refresh: str | None) -> tuple[SupabaseUser | None, Any]:
-    """`_resolve`, except a user the owner hasn't approved counts as signed out.
+def _resolve_access(token: str | None, refresh: str | None) -> tuple[SupabaseUser | None, str, Any]:
+    """`_resolve`, plus the user's access status ("approved" or a `NOT_APPROVED` key).
 
     Checked on every request (not cached) so `deny` works at once, and so a token taken
     straight from Supabase with the public anon key can't skip the approval.
     """
     user, change = _resolve(token, refresh)
-    if user is not None and access.status_of(user.id, user.email) != "approved":
-        user = None
-    return user, change
+    status = (access.status_of(user.id, user.email) or "none") if user is not None else ""
+    return user, status, change
+
+
+def _cookie_headers(change: Any, request: Request) -> list[str]:
+    """The `set-cookie` headers that carry out `change` (see `_resolve`)."""
+    if change is None:
+        return []
+    holder = Response()
+    if change is _CLEAR:
+        clear_session_cookies(holder, is_secure(request))
+    else:
+        set_session_cookies(holder, change, is_secure(request))
+    return holder.headers.getlist("set-cookie")
 
 
 class SessionMiddleware:
@@ -154,10 +183,13 @@ class SessionMiddleware:
             await self.app(scope, receive, send)
             return
 
+        await self._with_accounts(scope, receive, send)
+
+    async def _with_accounts(self, scope: Scope, receive: Receive, send: Send) -> None:
         request = Request(scope)
         try:
-            user, change = await anyio.to_thread.run_sync(
-                _resolve_approved,
+            user, status, change = await anyio.to_thread.run_sync(
+                _resolve_access,
                 request.cookies.get(ACCESS_COOKIE),
                 request.cookies.get(REFRESH_COOKIE),
             )
@@ -165,16 +197,11 @@ class SessionMiddleware:
             response = JSONResponse({"detail": exc.message}, exc.status)
             await response(scope, receive, send)
             return
-        scope.setdefault("state", {})[_STATE_KEY] = user
-
-        cookies: list[str] = []
-        if change is not None:
-            holder = Response()
-            if change is _CLEAR:
-                clear_session_cookies(holder, is_secure(request))
-            else:
-                set_session_cookies(holder, change, is_secure(request))
-            cookies = holder.headers.getlist("set-cookie")
+        approved = status == "approved"
+        state = scope.setdefault("state", {})
+        state[_STATE_KEY] = user if approved else None
+        state[_UNAPPROVED_KEY] = None if approved else user
+        cookies = _cookie_headers(change, request)
 
         async def send_with_cookies(message: Message) -> None:
             if message["type"] == "http.response.start" and cookies:
@@ -183,16 +210,26 @@ class SessionMiddleware:
                     headers.append("set-cookie", cookie)
             await send(message)
 
-        await self.app(scope, receive, send_with_cookies)
+        app = self.app
+        if user is not None and not approved and scope.get("path") not in OPEN_TO_UNAPPROVED:
+            app = JSONResponse({"detail": NOT_APPROVED[status], "access": status}, 403)
+        await app(scope, receive, send_with_cookies)
+
+
+def _refuse(request: Request) -> NoReturn:
+    """401 when signed out, 403 for a signed-in user who isn't approved."""
+    if request.scope.get("state", {}).get(_UNAPPROVED_KEY) is not None:
+        raise HTTPException(status_code=403, detail=NOT_APPROVED["none"])
+    raise HTTPException(status_code=401, detail="Please sign in.")
 
 
 def current_user(request: Request) -> accounts.User:
-    """FastAPI dependency: the signed-in user (401 if none), or TEST_USER without auth."""
+    """FastAPI dependency: the signed-in, approved user, or TEST_USER without auth."""
     if not config.sign_in_required():
         return accounts.get_current_user()
     user: SupabaseUser | None = request.scope.get("state", {}).get(_STATE_KEY)
     if user is None:
-        raise HTTPException(status_code=401, detail="Please sign in.")
+        _refuse(request)
     if config.LOCAL_DEV_MODE:
         return accounts.get_current_user()
     return accounts.ensure_user(user.id, user.email or user.id)
@@ -213,14 +250,26 @@ def is_admin(request: Request) -> bool:
 def require_admin(request: Request) -> None:
     """FastAPI dependency for the owner-only `/api/admin` endpoints (401 signed out, else 403)."""
     if config.sign_in_required() and request.scope.get("state", {}).get(_STATE_KEY) is None:
-        raise HTTPException(status_code=401, detail="Please sign in.")
+        _refuse(request)
     if not is_admin(request):
         raise HTTPException(status_code=403, detail="Only the owner can open the admin page.")
 
 
+def account_user(request: Request) -> SupabaseUser:
+    """FastAPI dependency for the access endpoints only: any signed-in Supabase account,
+    approved or not."""
+    if not config.accounts_active():
+        raise HTTPException(status_code=404, detail="Accounts are not enabled on this server.")
+    state = request.scope.get("state", {})
+    user: SupabaseUser | None = state.get(_STATE_KEY) or state.get(_UNAPPROVED_KEY)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    return user
+
+
 def signed_in_user(request: Request) -> SupabaseUser | None:
-    """The Supabase account behind this request (None without accounts, in `LOCAL_DEV_MODE`,
-    or when signed out)."""
+    """The approved Supabase account behind this request (None without accounts, in
+    `LOCAL_DEV_MODE`, when signed out, or not approved)."""
     if config.LOCAL_DEV_MODE:
         return None
     return request.scope.get("state", {}).get(_STATE_KEY)

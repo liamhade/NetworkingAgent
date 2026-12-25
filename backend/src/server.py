@@ -10,14 +10,13 @@ import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import Annotated
 
-from fastapi import Body, Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.exceptions import RequestValidationError
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 import boards
 import config
@@ -26,7 +25,9 @@ import resume
 import search_runs
 import tools
 from admin import overview as admin_overview
+from apollo import routes as email_routes
 from auth import access, passwords, session, supabase
+from auth import routes as auth_routes
 from digests import routes as digest_routes
 from digests import scheduler as digest_scheduler
 from entities import catalog, keys
@@ -88,7 +89,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(session.SessionMiddleware)
+app.include_router(auth_routes.router)
 app.include_router(digest_routes.router)
+app.include_router(email_routes.router)
 
 
 @app.exception_handler(supabase.AuthError)
@@ -146,7 +149,7 @@ class TemporaryPassword(BaseModel):
 @app.post("/api/admin/users/{email}/reset-password", dependencies=AdminOnly)
 def admin_reset_password(email: str) -> TemporaryPassword:
     """Give an account a new temporary password (owner only). No email is sent."""
-    _require_auth()
+    auth_routes.require_accounts()
     if "@" not in email:
         raise HTTPException(status_code=422, detail="Not an email address.")
     password = passwords.reset(email)
@@ -165,155 +168,6 @@ def admin_whitelist_remove(email: str) -> access.Entry:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     log.info("Owner removed %s from the whitelist", entry.email)
     return entry
-
-
-class LoginRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-    password: str = Field(min_length=1, max_length=128)
-
-
-class SignupRequest(LoginRequest):
-    password: str = Field(min_length=8, max_length=128)
-
-
-class AuthConfig(BaseModel):
-    enabled: bool
-    """False in development: everyone is TEST_USER and there is nothing to sign in to."""
-    request_email: str = ""
-    """Where people email their access request (`ACCESS_REQUEST_EMAIL`); empty if unset."""
-    local_dev: bool = False
-    """`LOCAL_DEV_MODE`: any credentials sign in as TEST_USER."""
-
-
-@app.get("/api/auth/config")
-def auth_config() -> AuthConfig:
-    if config.LOCAL_DEV_MODE:
-        return AuthConfig(enabled=True, local_dev=True)
-    enabled = config.auth_enabled()
-    return AuthConfig(enabled=enabled, request_email=config.ACCESS_REQUEST_EMAIL if enabled else "")
-
-
-_NOT_APPROVED = {
-    "pending": "Your access request is waiting for approval. If you haven't yet, send the "
-    "request email so your address can be confirmed.",
-    "denied": "Your access request wasn't approved.",
-}
-
-
-def _access_refused(status: str) -> JSONResponse:
-    """403 for an account the owner hasn't approved; `access` tells the page which."""
-    return JSONResponse({"detail": _NOT_APPROVED[status], "access": status}, status_code=403)
-
-
-def _require_auth() -> None:
-    """404 unless real Supabase accounts are in use (not without them, not in LOCAL_DEV_MODE)."""
-    if config.LOCAL_DEV_MODE:
-        raise HTTPException(status_code=404, detail="There are no passwords in local dev mode.")
-    if not config.auth_enabled():
-        raise HTTPException(status_code=404, detail="Accounts are not enabled on this server.")
-
-
-def _dev_sign_in(request: Request) -> JSONResponse:
-    """`LOCAL_DEV_MODE`: sign in as TEST_USER whatever was typed (loopback requests only)."""
-    if not session.is_local_request(request.scope):
-        raise HTTPException(
-            status_code=403, detail="Local dev mode only signs in from this machine (localhost)."
-        )
-    response = JSONResponse(accounts.get_current_user().model_dump(mode="json"))
-    session.set_dev_cookie(response)
-    return response
-
-
-AuthBody = Annotated[dict[str, Any] | None, Body()]
-"""Sign-in bodies are checked inside the endpoint, so LOCAL_DEV_MODE can take anything."""
-
-
-_Model = TypeVar("_Model", bound=BaseModel)
-
-
-def _parse(model: type[_Model], body: dict[str, Any] | None) -> _Model:
-    try:
-        return model.model_validate(body or {})
-    except ValidationError as exc:
-        raise RequestValidationError(exc.errors(include_url=False)) from exc
-
-
-def _signed_in(request: Request, new_session: supabase.Session) -> JSONResponse:
-    user = accounts.ensure_user(new_session.user.id, new_session.user.email or new_session.user.id)
-    response = JSONResponse(user.model_dump(mode="json"))
-    session.set_session_cookies(response, new_session, session.is_secure(request))
-    return response
-
-
-@app.post("/api/auth/login")
-def login(request: Request, raw: AuthBody = None) -> JSONResponse:
-    """Sign in with email + password; sets the session cookies once the owner approved them."""
-    if config.LOCAL_DEV_MODE:
-        return _dev_sign_in(request)
-    _require_auth()
-    body = _parse(LoginRequest, raw)
-    new_session = supabase.password_login(body.email.strip(), body.password)
-    user = new_session.user
-    email = user.email or body.email
-    status = access.status_of(user.id, email)
-    if status is None:  # account made outside the app (e.g. Supabase dashboard): ask
-        status = access.request(email, user.id).status
-    if status != "approved":
-        supabase.logout(new_session.access_token)
-        return _access_refused(status)
-    return _signed_in(request, new_session)
-
-
-@app.post("/api/auth/signup")
-def signup(request: Request, raw: AuthBody = None) -> JSONResponse:
-    """Request access: create the account, pending until the owner approves the email.
-
-    202 `{"access": "pending"}` (no session yet), or the signed-in user if the email was
-    approved in advance. In LOCAL_DEV_MODE: signs in as TEST_USER, like `login`.
-    """
-    if config.LOCAL_DEV_MODE:
-        return _dev_sign_in(request)
-    _require_auth()
-    body = _parse(SignupRequest, raw)
-    email = access.normalize(body.email)
-    earlier = access.get(email)
-    if earlier is not None and earlier.status == "denied":
-        return _access_refused("denied")
-    created = supabase.admin_create_user(email, body.password)
-    entry = access.request(email, created.id)
-    log.info("Access request from account %s: %s", created.id, entry.status)
-    if entry.status == "approved":
-        return _signed_in(request, supabase.password_login(email, body.password))
-    return JSONResponse({"access": "pending"}, status_code=202)
-
-
-@app.post("/api/auth/logout", status_code=204)
-def logout(request: Request) -> Response:
-    """Sign out: revoke the session at Supabase and drop the cookies."""
-    access = request.cookies.get(session.ACCESS_COOKIE)
-    if access and config.accounts_active():
-        session.forget_token(access)
-        supabase.logout(access)
-    response = Response(status_code=204)
-    session.clear_session_cookies(response, session.is_secure(request))
-    return response
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=passwords.MIN_LENGTH, max_length=128)
-
-
-@app.post("/api/account/password", status_code=204)
-def change_password(body: ChangePasswordRequest, request: Request) -> Response:
-    """The signed-in user changes their own password (needs the current one)."""
-    _require_auth()
-    user = session.signed_in_user(request)
-    if user is None:
-        raise HTTPException(status_code=401, detail="Please sign in.")
-    passwords.change(user.id, user.email, body.current_password, body.new_password)
-    log.info("Account %s changed its password", user.id)
-    return Response(status_code=204)
 
 
 @app.get("/api/health")

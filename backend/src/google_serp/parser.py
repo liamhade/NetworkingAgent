@@ -2,9 +2,10 @@
 
 import html as html_lib
 import re
+from typing import cast
 from urllib.parse import parse_qs, urljoin, urlparse
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from .models import SearchResult
 
@@ -34,6 +35,33 @@ def _clean_url(href: str) -> str:
     return urljoin(GOOGLE_ORIGIN, href)
 
 
+def _result_container(h3: Tag, link: Tag) -> Tag:
+    """The block holding one result's snippet, breadcrumb and site name."""
+    return (
+        h3.find_parent("div", class_="MjjYud")
+        or h3.find_parent("div", class_="tF2Cxc")
+        or h3.find_parent("div", class_="g")
+        or h3.find_parent("div", attrs={"data-hveid": True})
+        or cast(Tag, link.parent)  # a found <a> always has a parent
+    )
+
+
+def _display_url(container: Tag) -> str:
+    """The breadcrumb. <cite> holds it for most sites, but metadata such as
+    "8 comments · 3 years ago" for forums and videos."""
+    for cite in container.find_all("cite"):
+        text = cite.get_text(" ", strip=True)
+        if text.startswith("http"):
+            return text
+    return ""
+
+
+def _first_text(container: Tag, selector: str) -> str:
+    """The text of the first match of `selector`, or ""."""
+    tag = container.select_one(selector)
+    return tag.get_text(" ", strip=True) if tag else ""
+
+
 def parse_results(html: str) -> list[SearchResult]:
     """The organic results on a results page, in page order."""
     soup = BeautifulSoup(html, "html.parser")
@@ -47,7 +75,7 @@ def parse_results(html: str) -> list[SearchResult]:
         link = h3.find_parent("a", href=True)
         if link is None:  # e.g. the "AI Mode" heading
             continue
-        url = _clean_url(link["href"])
+        url = _clean_url(str(link["href"]))
         if url in seen:
             continue
         host = urlparse(url).netloc
@@ -57,39 +85,18 @@ def parse_results(html: str) -> list[SearchResult]:
         ):
             continue
 
-        container = (
-            h3.find_parent("div", class_="MjjYud")
-            or h3.find_parent("div", class_="tF2Cxc")
-            or h3.find_parent("div", class_="g")
-            or h3.find_parent("div", attrs={"data-hveid": True})
-            or link.parent
-        )
-
-        # <cite> holds the breadcrumb for most sites, but metadata such as
-        # "8 comments · 3 years ago" for forums and videos.
-        display_url = ""
-        for cite in container.find_all("cite"):
-            text = cite.get_text(" ", strip=True)
-            if text.startswith("http"):
-                display_url = text
-                break
-
-        site_tag = container.select_one("span.VuuXrf")
-        site_name = site_tag.get_text(" ", strip=True).replace("\xa0", " ") if site_tag else ""
-
-        snippet_tag = container.select_one(
-            'div.VwiC3b, div[data-sncf], div[style*="-webkit-line-clamp"]'
-        )
-        snippet = snippet_tag.get_text(" ", strip=True) if snippet_tag else ""
+        container = _result_container(h3, link)
 
         seen.add(url)
         results.append(
             SearchResult(
                 title=h3.get_text(" ", strip=True),
                 url=url,
-                display_url=display_url,
-                snippet=snippet,
-                site_name=site_name,
+                display_url=_display_url(container),
+                snippet=_first_text(
+                    container, 'div.VwiC3b, div[data-sncf], div[style*="-webkit-line-clamp"]'
+                ),
+                site_name=_first_text(container, "span.VuuXrf").replace("\xa0", " "),
                 google_url=url if is_google_redirect(url) else "",
             )
         )

@@ -193,7 +193,7 @@ export function AdminPage() {
     <div className="wrap">
       <PageHeader
         title="Admin"
-        subtitle="Only whitelisted emails can use the app. Removing an email signs that person out at once."
+        subtitle="Only whitelisted emails can use the app. Removing an email blocks that person at once."
         actions={
           data && (
             <div className="stats">
@@ -236,8 +236,7 @@ export function AdminPage() {
           </button>
         </div>
         <p className="hint">
-          They can sign in once they have an account. If they haven&rsquo;t requested access
-          yet, their request is approved the moment they make it.
+          They get in as soon as they have an account, without having to request access.
         </p>
       </form>
 
@@ -324,6 +323,18 @@ export function AdminPage() {
                     <span className="admin-email">
                       {user.email}
                       {user.is_owner && <span className="pill neu tight">you</span>}
+                      {user.google_verified ? (
+                        <span className="pill con tight">Google verified</span>
+                      ) : (
+                        user.status === 'pending' && (
+                          <span
+                            className="pill bad tight"
+                            title="Signed up with a password: anyone could have typed this address"
+                          >
+                            Unverified email
+                          </span>
+                        )
+                      )}
                     </span>
                   </th>
                   <td>

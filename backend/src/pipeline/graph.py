@@ -35,7 +35,8 @@ def _rank_unless_done(state: PipelineState) -> str:
 def build_graph(llm: BaseChatModel, rank_llm: BaseChatModel | None = None):
     """The graph; `rank_llm` (default: `llm`) runs the `rank_jobs` step."""
     ranker = rank_llm or llm
-    graph = StateGraph(PipelineState)
+    # ty does not match a TypedDict against langgraph's TypedDict protocols.
+    graph = StateGraph(PipelineState)  # ty: ignore[invalid-argument-type]
     graph.add_node("plan", lambda state: steps.plan_node(state, llm))
     graph.add_node("find_jobs", steps.find_jobs_node)
     graph.add_node("filter", steps.filter_node)

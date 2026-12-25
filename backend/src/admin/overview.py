@@ -30,6 +30,8 @@ class AdminUser(BaseModel):
     decided_at: datetime | None = None
     joined_at: datetime | None = None
     """When the account first used the app (its user folder was created)."""
+    google_verified: bool = False
+    """Google confirmed the account holder owns the address."""
     usage: Usage = Usage()
 
 
@@ -79,6 +81,7 @@ def build() -> AdminOverview:
             user_id=entry.user_id,
             requested_at=entry.requested_at,
             decided_at=entry.decided_at,
+            google_verified=entry.google_verified_at is not None,
         )
 
     by_id = {row.user_id: row for row in rows.values() if row.user_id}

@@ -12,6 +12,14 @@ Always benchmark your work by making committing meaningful, working changes (don
 
 Use the `Conventional Commits` format for saving work.
 
+# Pre-commit Hooks
+
+Every commit runs Ruff (lint and format), ty (types) and Complexipy (cognitive complexity, limit 15) on `backend/`. The config is `.pre-commit-config.yaml`.
+
+- Set up once per clone, from `backend/` with the `.venv` active: `pip install -r requirements-dev.txt`, then `pre-commit install`.
+- Check everything without committing: `pre-commit run --all-files`.
+- If a hook fails, fix the code and commit again (Ruff may have fixed files already: stage them). Never skip the hooks with `--no-verify`, and don't raise the complexity limit: split the function instead.
+
 # Folder Structure
 
 The app lives at the repo root: `backend/` (FastAPI), `frontend/` (Vite + React), `research/` (scripts, not used at runtime), `docs/`, and the `Dockerfile`.

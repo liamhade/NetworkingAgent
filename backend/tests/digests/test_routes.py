@@ -1,6 +1,7 @@
 """The digests API, the pause link and the Resend client. Nothing external is called."""
 
 import json
+from typing import Any
 
 import pytest
 import requests
@@ -125,7 +126,13 @@ def test_resend_answers(monkeypatch: pytest.MonkeyPatch, status, name, retry) ->
         return response(status, {"name": name, "message": "x"})
 
     monkeypatch.setattr(requests, "post", post)
-    email = {"to": "a@x.com", "subject": "Hi\nBcc: b@x.com", "html": "", "text": "", "key": "k1"}
+    email: dict[str, Any] = {
+        "to": "a@x.com",
+        "subject": "Hi\nBcc: b@x.com",
+        "html": "",
+        "text": "",
+        "key": "k1",
+    }
     if retry is None:
         mailer.send(**email)
     else:

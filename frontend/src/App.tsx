@@ -33,6 +33,7 @@ import {
   type User,
 } from '@/api'
 import { AppShell } from '@/components/app-shell'
+import { EmailsProvider } from '@/components/emails-provider'
 import { SearchConfigs } from '@/components/search-configs'
 import { SearchHistory } from '@/components/search-history'
 import { ToastProvider } from '@/components/toast'
@@ -536,83 +537,85 @@ export default function App() {
 
   return (
     <ToastProvider>
-      <AppShell
-        view={view}
-        user={user}
-        theme={theme}
-        onThemeChange={setTheme}
-        sidebarOpen={sidebarOpen}
-        onSidebarOpenChange={setSidebarOpen}
-        sidebar={
-          <SearchHistory
-            searches={history}
-            loading={historyLoading}
-            error={historyError}
-            activeId={activeId}
-            open={sidebarOpen}
-            onSelect={(id) => {
-              setSidebarOpen(false)
-              openSaved(id)
-            }}
-            onNewSearch={() => {
-              setSidebarOpen(false)
-              back()
-            }}
-            onCancel={cancel}
-            cancelError={cancelError}
-            onDelete={remove}
-            deleteError={deleteError}
-          />
-        }
-      >
-        {view === 'admin' && user?.is_admin ? (
-          <AdminPage />
-        ) : view === 'digests' ? (
-          <DigestsPage
-            configs={configs}
-            configsLoading={configsLoading}
-            scheduleFor={scheduleFor}
-            onScheduleForHandled={scheduleForHandled}
-            onSearchesChanged={refreshSearches}
-          />
-        ) : view === 'about' ? (
-          <AboutPage />
-        ) : view === 'companies' ? (
-          <CompaniesPage
-            refreshKey={entitiesVersion}
-            onOpenSearch={openSaved}
-            {...entityNav}
-            {...pinProps}
-          />
-        ) : view === 'jobs' ? (
-          <JobsPage
-            refreshKey={entitiesVersion}
-            onOpenSearch={openSaved}
-            entityStatuses={entityStatuses}
-            statusError={statusError}
-            onToggleStatus={toggleStatus}
-            {...entityNav}
-            {...pinProps}
-          />
-        ) : view === 'people' ? (
-          <PeoplePage
-            refreshKey={entitiesVersion}
-            onOpenSearch={openSaved}
-            entityStatuses={entityStatuses}
-            statusError={statusError}
-            onToggleStatus={toggleStatus}
-            {...entityNav}
-            {...pinProps}
-          />
-        ) : null}
-        {/* The search form stays mounted (hidden) on other tabs, so a resume still being read
-            and anything typed survive a visit to Companies / Jobs / People. */}
-        {(onSearchTab || page === 'hero') && (
-          <div className="view-keep" hidden={!onSearchTab}>
-            {searchPage()}
-          </div>
-        )}
-      </AppShell>
+      <EmailsProvider>
+        <AppShell
+          view={view}
+          user={user}
+          theme={theme}
+          onThemeChange={setTheme}
+          sidebarOpen={sidebarOpen}
+          onSidebarOpenChange={setSidebarOpen}
+          sidebar={
+            <SearchHistory
+              searches={history}
+              loading={historyLoading}
+              error={historyError}
+              activeId={activeId}
+              open={sidebarOpen}
+              onSelect={(id) => {
+                setSidebarOpen(false)
+                openSaved(id)
+              }}
+              onNewSearch={() => {
+                setSidebarOpen(false)
+                back()
+              }}
+              onCancel={cancel}
+              cancelError={cancelError}
+              onDelete={remove}
+              deleteError={deleteError}
+            />
+          }
+        >
+          {view === 'admin' && user?.is_admin ? (
+            <AdminPage />
+          ) : view === 'digests' ? (
+            <DigestsPage
+              configs={configs}
+              configsLoading={configsLoading}
+              scheduleFor={scheduleFor}
+              onScheduleForHandled={scheduleForHandled}
+              onSearchesChanged={refreshSearches}
+            />
+          ) : view === 'about' ? (
+            <AboutPage />
+          ) : view === 'companies' ? (
+            <CompaniesPage
+              refreshKey={entitiesVersion}
+              onOpenSearch={openSaved}
+              {...entityNav}
+              {...pinProps}
+            />
+          ) : view === 'jobs' ? (
+            <JobsPage
+              refreshKey={entitiesVersion}
+              onOpenSearch={openSaved}
+              entityStatuses={entityStatuses}
+              statusError={statusError}
+              onToggleStatus={toggleStatus}
+              {...entityNav}
+              {...pinProps}
+            />
+          ) : view === 'people' ? (
+            <PeoplePage
+              refreshKey={entitiesVersion}
+              onOpenSearch={openSaved}
+              entityStatuses={entityStatuses}
+              statusError={statusError}
+              onToggleStatus={toggleStatus}
+              {...entityNav}
+              {...pinProps}
+            />
+          ) : null}
+          {/* The search form stays mounted (hidden) on other tabs, so a resume still being read
+              and anything typed survive a visit to Companies / Jobs / People. */}
+          {(onSearchTab || page === 'hero') && (
+            <div className="view-keep" hidden={!onSearchTab}>
+              {searchPage()}
+            </div>
+          )}
+        </AppShell>
+      </EmailsProvider>
     </ToastProvider>
   )
 }

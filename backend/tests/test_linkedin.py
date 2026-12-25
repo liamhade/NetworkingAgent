@@ -3,6 +3,8 @@
 The result shapes are copied from live Google results pages (Nov 2026).
 """
 
+from dataclasses import replace
+
 import pytest
 
 import linkedin
@@ -276,7 +278,7 @@ def test_former_employee_by_acronym() -> None:
 
 
 def _resolved(result: SearchResult, url: str) -> SearchResult:
-    return SearchResult(**{**result.__dict__, "url": url})
+    return replace(result, url=url)
 
 
 class FakeGoogle:

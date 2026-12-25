@@ -139,19 +139,27 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "").strip()
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 """Admin key, backend only: creates accounts for access requests. Never send it out."""
 
-ACCESS_REQUEST_EMAIL = os.environ.get("ACCESS_REQUEST_EMAIL", "").strip()
-"""The owner's inbox. People asking for access email it from their own address, and the
-sign-in page shows it (so it is public). See `auth.access`."""
+PERMISSION_REQUEST_RECIPIENT = os.environ.get("PERMISSION_REQUEST_RECIPIENT", "").strip()
+"""Who is emailed when someone requests access (sent through Resend). See
+`auth.access_requests`."""
+
+GCP_OAUTH_CLIENT_ID = os.environ.get("GCP_OAUTH_CLIENT_ID", "").strip()
+"""Google OAuth client for "Continue with Google". With the secret and `APP_BASE_URL` it turns
+the button on (see `auth.google`)."""
+
+GCP_OAUTH_SECRET = os.environ.get("GCP_OAUTH_SECRET", "").strip()
+"""The OAuth client's secret, backend only."""
 
 OWNER_EMAIL = os.environ.get("OWNER_EMAIL", "").strip().lower()
 """The owner's account email: always allowed in, and the only one that sees the Admin tab
 (the whitelist and every user's LLM usage). See `admin`."""
 
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
-"""Resend key (https://resend.com) that sends the email digests. Unset: digests are off."""
+"""Resend key (https://resend.com) for email digests and access requests. Unset: no email."""
 
 DIGEST_FROM_EMAIL = os.environ.get("DIGEST_FROM_EMAIL", "").strip()
-"""Sender of the digests, on a domain verified at Resend: `Enishi <digest@example.com>`."""
+"""Sender of every email (digests and access requests), on a domain verified at Resend:
+`Enishi <digest@example.com>`."""
 
 _railway_domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
 APP_BASE_URL = (
@@ -191,3 +199,12 @@ def auth_enabled() -> bool:
     """True when Supabase is configured: every `/api` call then needs a signed-in user.
     Otherwise (development, tests) everything runs as TEST_USER."""
     return bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY)
+
+
+APOLLO_API_KEY = os.environ.get("APOLLO_API_KEY", "").strip()
+"""Apollo API key for the "Get email" button (see `apollo`). Unset: the button is hidden.
+Never log it or send it to the browser."""
+
+APOLLO_MAX_LOOKUPS_PER_DAY = max(0, int(os.environ.get("APOLLO_MAX_LOOKUPS_PER_DAY", "25")))
+"""Email lookups one user may make per UTC day; each can spend an Apollo credit (0 turns
+lookups off)."""

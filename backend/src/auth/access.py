@@ -1,7 +1,7 @@
 """Who may use the app: emails the owner approved, kept in `<DATABASE_DIR>/access.json`.
 
-People request access on the sign-in page, then email `ACCESS_REQUEST_EMAIL` from that
-address; the owner checks the sender and approves. Plan: `docs/access-requests/plan.md`.
+A signed-in user who isn't approved can request access, which emails the owner
+(`access_requests`). Plan: `docs/sign-in-refactor/plan.md`.
 
     python -m auth.access list               # pending first
     python -m auth.access approve a@x.com    # also pre-approves an email that hasn't asked
@@ -17,6 +17,8 @@ import argparse
 import json
 import sys
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -31,11 +33,19 @@ _lock = threading.Lock()
 
 class Entry(BaseModel):
     email: str
-    status: Status
+    status: Status | None = None
+    """None: the person has an account but never asked for access."""
     user_id: str = ""
-    """Supabase user id, once the person has requested access."""
+    """Supabase user id, once the person has an account."""
     requested_at: datetime | None = None
     decided_at: datetime | None = None
+    google_verified_at: datetime | None = None
+    """When Google last confirmed the account holder owns the address."""
+    emailed_at: datetime | None = None
+    """When the owner was last emailed about this request (see `access_requests`)."""
+    link_hash: str = ""
+    """SHA-256 of the token in that email's Confirm / Deny links."""
+    link_expires_at: datetime | None = None
 
 
 def normalize(email: str) -> str:
@@ -63,8 +73,19 @@ def _save(entries: dict[str, Entry]) -> None:
     tmp.replace(path)
 
 
-def _now() -> datetime:
+def now() -> datetime:
     return datetime.now(UTC)
+
+
+@contextmanager
+def editing(save: bool = True) -> Generator[dict[str, Entry]]:
+    """The entries by email, locked; written back afterwards if they changed."""
+    with _lock:
+        entries = _load()
+        before = {email: entry.model_copy() for email, entry in entries.items()}
+        yield entries
+        if save and entries != before:
+            _save(entries)
 
 
 def is_owner(email: str) -> bool:
@@ -77,32 +98,56 @@ def get(email: str) -> Entry | None:
         return _load().get(normalize(email))
 
 
-def request(email: str, user_id: str) -> Entry:
-    """Record a request for a new account. Pre-approved emails come back approved."""
+def _link_account(entry: Entry, user_id: str) -> None:
+    if entry.user_id and entry.user_id != user_id:
+        entry.google_verified_at = None  # a different account: nothing proven about it
+    entry.user_id = user_id
+
+
+def attach_account(email: str, user_id: str) -> None:
+    """Remember the account of an email already on the list. Records no request."""
+    with editing() as entries:
+        entry = entries.get(normalize(email))
+        if entry is not None:
+            _link_account(entry, user_id)
+
+
+def record_google_verification(email: str, user_id: str) -> None:
     key = normalize(email)
-    with _lock:
-        entries = _load()
-        entry = entries.get(key)
-        if entry is None:
-            entry = Entry(email=key, status="approved" if is_owner(key) else "pending")
-            entries[key] = entry
+    with editing() as entries:
+        entry = entries.setdefault(key, Entry(email=key))
+        _link_account(entry, user_id)
+        entry.google_verified_at = now()
+
+
+def request(email: str, user_id: str) -> Entry:
+    """Record that a signed-in user asked for access. Approved and denied stay as they are."""
+    key = normalize(email)
+    with editing() as entries:
+        entry = entries.setdefault(key, Entry(email=key))
+        _link_account(entry, user_id)
         if is_owner(key):
             entry.status = "approved"
-        entry.user_id = user_id
-        entry.requested_at = _now()
-        _save(entries)
-        return entry
+        elif entry.status is None:
+            entry.status = "pending"
+            entry.requested_at = now()
+        return entry.model_copy()
+
+
+def apply_decision(entry: Entry, status: Status) -> None:
+    """Approve or deny. Any link already emailed stops working."""
+    entry.status = status
+    entry.decided_at = now()
+    entry.link_hash = ""
+    entry.link_expires_at = None
 
 
 def _decide(email: str, status: Status) -> Entry:
     key = normalize(email)
-    with _lock:
-        entries = _load()
-        entry = entries.setdefault(key, Entry(email=key, status=status))
-        entry.status = status
-        entry.decided_at = _now()
-        _save(entries)
-        return entry
+    with editing() as entries:
+        entry = entries.setdefault(key, Entry(email=key))
+        apply_decision(entry, status)
+        return entry.model_copy()
 
 
 def approve(email: str) -> Entry:
@@ -117,7 +162,7 @@ def deny(email: str) -> Entry:
 
 
 def list_all() -> list[Entry]:
-    order = {"pending": 0, "approved": 1, "denied": 2}
+    order = {"pending": 0, "approved": 1, "denied": 2, None: 3}
     with _lock:
         entries = _load().values()
     oldest = datetime.min.replace(tzinfo=UTC)
@@ -144,13 +189,51 @@ def status_of(user_id: str, email: str) -> Status | None:
     with _lock:
         entries = _load()
         entry = entries.get(key)
-        if entry is not None:
+        if entry is not None and entry.status is not None:
             return entry.status
         if user_id and user_id in _legacy_invite_user_ids():
-            entries[key] = Entry(email=key, status="approved", user_id=user_id, decided_at=_now())
+            entries[key] = Entry(email=key, status="approved", user_id=user_id, decided_at=now())
             _save(entries)
             return "approved"
     return None
+
+
+def _print_requests() -> None:
+    entries = list_all()
+    if not entries:
+        print("No access requests yet.")
+    for e in entries:
+        when = e.requested_at.strftime("%Y-%m-%d %H:%M") if e.requested_at else "not requested"
+        verified = "  google-verified" if e.google_verified_at else ""
+        print(f"{e.status or '-':8}  {e.email:40}  {when}{verified}")
+
+
+def _reset_password(email: str) -> int:
+    from . import passwords, supabase
+
+    if not config.auth_enabled():
+        print("Accounts are off (no Supabase settings): there's no password.", file=sys.stderr)
+        return 1
+    try:
+        password = passwords.reset(email)
+    except supabase.AuthError as exc:
+        print(exc.message, file=sys.stderr)
+        return 1
+    print(f"{normalize(email)}: new temporary password: {password}")
+    print("Sign in with it, then change it from the top bar (Change password).")
+    return 0
+
+
+def _apply_command(command: str, email: str) -> int:
+    """`approve` or `deny` one email."""
+    try:
+        entry = approve(email) if command == "approve" else deny(email)
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    signed_up = "" if entry.user_id else " (no account yet: they get in as soon as they sign up)"
+    print(f"{entry.email}: {entry.status}{signed_up}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -166,38 +249,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "list":
-        entries = list_all()
-        if not entries:
-            print("No access requests yet.")
-        for e in entries:
-            when = e.requested_at.strftime("%Y-%m-%d %H:%M") if e.requested_at else "not requested"
-            print(f"{e.status:8}  {e.email:40}  {when}")
+        _print_requests()
         return 0
     if "@" not in args.email:
         print(f"Not an email address: {args.email}", file=sys.stderr)
         return 1
     if args.command == "reset-password":
-        from . import passwords, supabase
-
-        if not config.auth_enabled():
-            print("Accounts are off (no Supabase settings): there's no password.", file=sys.stderr)
-            return 1
-        try:
-            password = passwords.reset(args.email)
-        except supabase.AuthError as exc:
-            print(exc.message, file=sys.stderr)
-            return 1
-        print(f"{normalize(args.email)}: new temporary password: {password}")
-        print("Sign in with it, then change it from the top bar (Change password).")
-        return 0
-    try:
-        entry = approve(args.email) if args.command == "approve" else deny(args.email)
-    except ValueError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    signed_up = "" if entry.user_id else " (no account yet: their request will be approved at once)"
-    print(f"{entry.email}: {entry.status}{signed_up}")
-    return 0
+        return _reset_password(args.email)
+    return _apply_command(args.command, args.email)
 
 
 if __name__ == "__main__":

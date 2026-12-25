@@ -56,8 +56,8 @@ class FakePage:
 
 def _session(page: FakePage) -> GoogleSerpSession:
     session = GoogleSerpSession()
-    session._context = object()  # marks it as started, so start() is a no-op
-    session._page = page
+    session._context = object()  # marks it as started, so start() is a no-op  # ty: ignore[invalid-assignment]
+    session._page = page  # ty: ignore[invalid-assignment]
     return session
 
 

@@ -19,6 +19,7 @@ HTTP 429) keeps the job with its card text and `text_source="none"`. Each read t
 
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, InvalidStateError, wait
 from typing import cast
 from urllib.parse import urlsplit
@@ -69,6 +70,35 @@ class _Batch:
 _Outcome = tuple[postings.ParsedPosting | None, TextSource, TraceStep]
 
 
+def _reader(job: Job) -> tuple[str, TextSource, Callable[[], postings.ParsedPosting | None]]:
+    """How to read `job`'s posting: (trace source, text_source, fetch). The site's own
+    reader if there is one, else `read_page`."""
+    known = postings.reader_for(job.url)
+    if known is not None:
+        source, kind, reader = known
+        return source, cast(TextSource, kind), lambda: reader(job.url)
+
+    def fetch_page() -> postings.ParsedPosting:
+        page = tools.read_page(job.url, max_chars=PAGE_MAX_CHARS)
+        return postings.ParsedPosting(description=page.markdown.strip())
+
+    return "read_page", "page", fetch_page
+
+
+def _record_outcome(
+    trace: TraceStep, parsed: postings.ParsedPosting | None, text_source: TextSource
+) -> None:
+    """Say on the read's trace step whether it found the posting's text."""
+    if parsed is not None and parsed.description:
+        trace.count = len(parsed.description)
+        trace.note = f"text_source={text_source}; count = characters"
+        trace.args["outcome"] = "ok"
+        return
+    trace.args["outcome"] = "error"
+    if not trace.error:
+        trace.error = "No posting text found on the page"
+
+
 def _read(
     job: Job, step: str, deadline: float, batch: _Batch, first: bool = True
 ) -> _Outcome | None:
@@ -79,20 +109,7 @@ def _read(
     answered 429, the batch sends it no new first reads: they fall back to the card text
     at once with outcome "rate_limited"."""
     host = urlsplit(job.url).netloc.lower()
-    known = postings.reader_for(job.url)
-    if known is not None:
-        source, kind, reader = known
-        text_source = cast(TextSource, kind)
-
-        def fetch() -> postings.ParsedPosting | None:
-            return reader(job.url)
-
-    else:
-        source, text_source = "read_page", "page"
-
-        def fetch() -> postings.ParsedPosting | None:
-            page = tools.read_page(job.url, max_chars=PAGE_MAX_CHARS)
-            return postings.ParsedPosting(description=page.markdown.strip())
+    source, text_source, fetch = _reader(job)
 
     if first and batch.is_limited(host):
         trace = TraceStep(
@@ -120,14 +137,8 @@ def _read(
         if first and time.monotonic() + config.READ_RETRY_BACKOFF_S < deadline:
             return None
         trace.args["outcome"] = "rate_limited"
-    elif parsed is not None and parsed.description:
-        trace.count = len(parsed.description)
-        trace.note = f"text_source={text_source}; count = characters"
-        trace.args["outcome"] = "ok"
     else:
-        trace.args["outcome"] = "error"
-        if not trace.error:
-            trace.error = "No posting text found on the page"
+        _record_outcome(trace, parsed, text_source)
     return parsed, text_source, trace
 
 

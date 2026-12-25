@@ -65,13 +65,14 @@ def test_without_accounts_the_local_user_is_admin() -> None:
 
 def test_whitelist_add_lets_a_pending_request_in(owner: TestClient) -> None:
     client = _client()
-    assert _request(client, "bob@x.com").status_code == 202
-    assert _login(client, "bob@x.com").status_code == 403
+    assert _request(client, "bob@x.com").status_code == 200
+    assert client.post("/api/access/request").json()["status"] == "pending"
+    assert client.get("/api/me").status_code == 403
 
     added = owner.put("/api/admin/whitelist", json={"email": " Bob@X.com "})
     assert added.status_code == 200
     assert added.json()["status"] == "approved"
-    assert _login(client, "bob@x.com").status_code == 200
+    assert client.get("/api/me").status_code == 200
 
 
 def test_whitelist_add_pre_approves_and_rejects_non_emails(owner: TestClient) -> None:
@@ -87,8 +88,8 @@ def test_whitelist_remove_blocks_live_sessions(owner: TestClient) -> None:
     removed = owner.delete("/api/admin/whitelist/Alice@x.com")
     assert removed.status_code == 200
     assert removed.json()["status"] == "denied"
-    assert alice.get("/api/searches").status_code == 401
-    assert _login(_client(), "alice@x.com").status_code == 403
+    assert alice.get("/api/searches").status_code == 403
+    assert _login(_client(), "alice@x.com").json() == {"access": "denied"}
 
 
 def test_owner_cannot_be_removed_and_is_always_let_in(
@@ -106,7 +107,10 @@ def test_owner_cannot_be_removed_and_is_always_let_in(
 def test_users_lists_emails_statuses_and_llm_usage(owner: TestClient) -> None:
     alice = _signed_in("alice@x.com")
     alice_id = alice.get("/api/me").json()["id"]
-    _request(_client(), "pending@x.com")
+    waiting = _client()
+    _request(waiting, "pending@x.com")
+    waiting.post("/api/access/request")
+    access.record_google_verification("pending@x.com", "user-3")
     access.approve("later@x.com")  # pre-approved, never signed up
     _usage(alice_id, 0.25, 1000, "2026-11-20T10:00:00+00:00")
     _usage(alice_id, 0.50, 3000, "2026-11-21T10:00:00+00:00")
@@ -126,6 +130,8 @@ def test_users_lists_emails_statuses_and_llm_usage(owner: TestClient) -> None:
     }
     assert users["alice@x.com"]["joined_at"]
     assert users["pending@x.com"]["status"] == "pending"
+    assert users["pending@x.com"]["google_verified"] is True
+    assert users["alice@x.com"]["google_verified"] is False
     assert users["later@x.com"]["usage"]["calls"] == 0
     assert users["TEST_USER"]["status"] is None  # usage with no email: listed by id
     assert data["totals"]["calls"] == 3

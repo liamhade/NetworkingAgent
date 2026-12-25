@@ -35,7 +35,8 @@ shows a CAPTCHA, the Chrome window comes on-screen and someone has 3 minutes to 
 ```powershell
 cd backend
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # requirements.txt alone: no tests or hooks
+.\.venv\Scripts\pre-commit.exe install                      # once per clone
 
 cd ..\frontend
 npm install
@@ -63,11 +64,23 @@ npm run dev          # http://localhost:3000 (proxies /api to :8000)
 cd backend
 .\.venv\Scripts\python.exe -m pytest      # offline, no LLM or browser
 .\.venv\Scripts\python.exe tests\live\run_search.py --scenario biotech   # real search, report in tests\live\out
-.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\pre-commit.exe run --all-files           # the commit checks, on everything
 
 cd ..\frontend
 npm run build
 ```
+
+## Pre-commit hooks
+
+`git commit` checks the backend with `ruff check --fix`, `ruff format`, `ty` (types) and
+`complexipy` (no function over a cognitive complexity of 15). If ruff changes a file, stage it
+and commit again. The versions are pinned in `.pre-commit-config.yaml`,
+`tools/pre-commit/ty_check.py` and `backend/requirements-dev.txt`: change them together.
+
+Run `pre-commit install` once in each clone (see Setup). The first run downloads the tools and
+needs a network connection; `ty` builds its own cached environment from
+`backend/requirements.txt`. If a check is wrong about one line, suppress that rule there with a
+reason: `# noqa: <rule>` (ruff) or `# ty: ignore[<rule>]` (ty).
 
 ## Settings (environment variables)
 
@@ -89,6 +102,8 @@ npm run build
 | `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | | Free USAJOBS key and the email it was registered with; unset skips federal jobs |
 | `USAJOBS_MAX_QUERIES` | `2` | Most USAJOBS searches per run (`0` turns it off) |
 | `USAJOBS_RESULTS` | `10` | Jobs kept from each USAJOBS search |
+| `APOLLO_API_KEY` | | [Apollo](https://docs.apollo.io/reference/people-enrichment) key for **Get email** on people (work email only; unset hides the button) |
+| `APOLLO_MAX_LOOKUPS_PER_DAY` | `25` | Email lookups per user per UTC day; each can spend an Apollo credit |
 | `LINKEDIN_MESSAGE_MAX_CHARS` | `300` | Upper bound on each example LinkedIn connection note |
 | `MAX_CONCURRENT_SEARCHES` | `2` | Searches that may run at once; another is refused with HTTP 429 |
 | `READ_TIMEOUT_S` | `8` | Seconds a batch of page reads may take; slower pages are skipped |
@@ -96,11 +111,12 @@ npm run build
 | `READ_PAGE_BROWSER` | `false` | `true` renders JS-only pages in headless Chromium (needs Playwright's Chromium) |
 | `READ_HOST_CONCURRENCY` | `5` | Posting reads of one site at once |
 | `READ_RETRY_BACKOFF_S` | `1.5` | Wait before the one retry of a read that got HTTP 429 |
-| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts (email + password, for emails you approve). Unset: everyone is `TEST_USER` |
-| `ACCESS_REQUEST_EMAIL` | | Your inbox: people email it from their address to request access (`python -m auth.access approve <email>`) |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | | Accounts, open only to emails you approve. Unset: everyone is `TEST_USER` |
+| `PERMISSION_REQUEST_RECIPIENT` | | Who is emailed Confirm / Deny links when someone requests access. Needs `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` and `APP_BASE_URL` |
+| `GCP_OAUTH_CLIENT_ID`, `GCP_OAUTH_SECRET` | | "Continue with Google". Also needs `APP_BASE_URL` (locally `http://localhost:3000`), with `{APP_BASE_URL}/api/auth/google/callback` registered as a redirect URI. Unset: the button is hidden. See [docs/deploy/README.md](docs/deploy/README.md) |
 | `OWNER_EMAIL` | | Your account email: always allowed in, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
-| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Scheduled email digests, sent with [Resend](https://resend.com) from an address on a domain verified there. Unset: digests are off |
-| `APP_BASE_URL` | Railway's domain | Public address for links in emails |
+| `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | | Access request emails and scheduled digests, sent with [Resend](https://resend.com) from `DIGEST_FROM_EMAIL` (on a domain verified there). Unset: no email is sent |
+| `APP_BASE_URL` | Railway's domain | Public address for links in emails and for Google sign-in |
 | `MAX_DIGESTS_PER_USER` | `5` | Email digests one user can have (each run is a full search) |
 | `DIGEST_MIN_HOURS` | `6` | Shortest hourly interval for a digest |
 | `LOCAL_DEV_MODE` | `false` | `true`: the sign-in page stays, but any credentials sign in as TEST_USER (no Supabase). Localhost only; never on a host. See `docs/local-dev-mode/plan.md` |

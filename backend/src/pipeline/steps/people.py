@@ -54,6 +54,53 @@ def similar_ladder(
     return rungs[: max(0, max_queries)]
 
 
+def _school_label(school: str) -> str:
+    return f"Same school: {school}"
+
+
+def _new_people(found: list[dict], words: str, school: str, seen: set[str]) -> list[Person]:
+    """The profiles of one search that aren't in `seen` yet (which they are added to). With
+    `school`, current employees whose result shows it are marked `shared_background`."""
+    people: list[Person] = []
+    for raw in found:
+        key = url_key(raw.get("url") or "")
+        if not raw.get("url") or key in seen:
+            continue
+        seen.add(key)
+        person = Person.model_validate({**raw, "keywords": words})
+        if school and person.at_company and linkedin.mentions_school(raw, school):
+            person.shared_background = _school_label(school)
+        people.append(person)
+    return people
+
+
+def _merge_similar(
+    found: list[dict],
+    words: str,
+    school: str,
+    by_key: dict[str, Person],
+    people: list[Person],
+    seen: set[str],
+) -> None:
+    """Add one same-school rung's new profiles to `people`, and mark whoever shows `school`,
+    new or already in the list."""
+    for raw in found:
+        if not raw.get("url"):
+            continue
+        key = url_key(raw["url"])
+        shared = bool(raw.get("at_company")) and linkedin.mentions_school(raw, school)
+        person = by_key.get(key)
+        if person is None and key in seen:
+            continue  # already known (e.g. saved earlier): don't add it again
+        if person is None:
+            person = Person.model_validate({**raw, "keywords": words})
+            by_key[key] = person
+            seen.add(key)
+            people.append(person)
+        if shared and not person.shared_background:
+            person.shared_background = _school_label(school)
+
+
 def search_similar_people(
     company: str,
     education: Iterable[str],
@@ -76,7 +123,6 @@ def search_similar_people(
     if not schools or not rungs:
         return []
     school = schools[0]
-    label = f"Same school: {school}"
     by_key = {url_key(p.url): p for p in people}
     trace: list[TraceStep] = []
     for words, where in rungs:
@@ -91,21 +137,7 @@ def search_similar_people(
             ),
         )
         trace.append(rung)
-        for raw in found or []:
-            if not raw.get("url"):
-                continue
-            key = url_key(raw["url"])
-            shared = bool(raw.get("at_company")) and linkedin.mentions_school(raw, school)
-            person = by_key.get(key)
-            if person is None and key in seen:
-                continue  # already known (e.g. saved earlier): don't add it again
-            if person is None:
-                person = Person.model_validate({**raw, "keywords": words})
-                by_key[key] = person
-                seen.add(key)
-                people.append(person)
-            if shared and not person.shared_background:
-                person.shared_background = label
+        _merge_similar(found or [], words, school, by_key, people, seen)
         shared_count = sum(bool(p.shared_background) for p in people)
         rung.note = f"similar background: {shared_count} people with a shared school so far"
         if shared_count >= config.PEOPLE_SIMILAR_PER_COMPANY:
@@ -143,12 +175,7 @@ def search_people(
             ),
         )
         trace.append(rung)
-        for raw in found or []:
-            key = url_key(raw.get("url") or "")
-            if not raw.get("url") or key in seen:
-                continue
-            seen.add(key)
-            people.append(Person.model_validate({**raw, "keywords": words}))
+        people += _new_people(found or [], words, "", seen)
         current = sum(p.at_company for p in people)
         rung.note = f"{current} current employees so far"
         if current >= config.PEOPLE_PER_COMPANY:
@@ -182,7 +209,6 @@ def search_people_by_query(
     if location:
         rungs.append((phrases[0], ""))
     rungs = list(dict.fromkeys(rungs))[:QUERY_MAX_SEARCHES]
-    label = f"Same school: {school}" if school else ""
     seen = {url_key(u) for u in known_urls}
     people: list[Person] = []
     trace: list[TraceStep] = []
@@ -202,15 +228,7 @@ def search_people_by_query(
             ),
         )
         trace.append(rung)
-        for raw in found or []:
-            key = url_key(raw.get("url") or "")
-            if not raw.get("url") or key in seen:
-                continue
-            seen.add(key)
-            person = Person.model_validate({**raw, "keywords": words})
-            if school and person.at_company and linkedin.mentions_school(raw, school):
-                person.shared_background = label
-            people.append(person)
+        people += _new_people(found or [], words, school, seen)
         rung.note = f"{sum(p.at_company for p in people)} current employees so far"
     return people, trace
 

@@ -2,7 +2,7 @@
 
 Public calls (`apikey` = anon key): password sign-in, refresh, read the signed-in user,
 sign out. Admin calls (service-role key, backend only): create, find and delete users, and
-set a password.
+set a password, make a sign-in link.
 Docs: https://supabase.com/docs/reference/api (GoTrue `/auth/v1/...`).
 """
 
@@ -162,6 +162,46 @@ def admin_create_user(email: str, password: str) -> SupabaseUser:
     if response.status_code in (400, 422):
         raise AuthError(400, message or "That email or password isn't accepted.")
     raise _unavailable(response)
+
+
+def admin_magic_link_hash(email: str) -> str:
+    """The one-time token hash of a sign-in link for an existing account. Sends no email."""
+    response = requests.post(
+        _url("admin/generate_link"),
+        json={"type": "magiclink", "email": email},
+        headers=_admin_headers(),
+        timeout=TIMEOUT_S,
+    )
+    hashed = _body(response).get("hashed_token") if response.status_code == 200 else None
+    if not isinstance(hashed, str) or not hashed:
+        raise _unavailable(response)
+    return hashed
+
+
+def verify_token_hash(token_hash: str) -> Session:
+    """Exchange a magic link's token hash for a session."""
+    response = requests.post(
+        _url("verify"),
+        json={"type": "magiclink", "token_hash": token_hash},
+        headers=_public_headers(),
+        timeout=TIMEOUT_S,
+    )
+    if response.status_code == 200:
+        return _session(response)
+    raise _unavailable(response)
+
+
+def logout_others(access_token: str) -> None:
+    """Revoke the account's other sessions. Best effort: never raises."""
+    try:
+        requests.post(
+            _url("logout"),
+            params={"scope": "others"},
+            headers=_public_headers(access_token),
+            timeout=TIMEOUT_S,
+        )
+    except requests.RequestException:
+        log.info("Supabase logout failed", exc_info=True)
 
 
 def admin_delete_user(user_id: str) -> None:
