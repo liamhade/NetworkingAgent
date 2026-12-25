@@ -35,7 +35,8 @@ shows a CAPTCHA, the Chrome window comes on-screen and someone has 3 minutes to 
 ```powershell
 cd backend
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # requirements.txt alone: no tests or hooks
+.\.venv\Scripts\pre-commit.exe install                      # once per clone
 
 cd ..\frontend
 npm install
@@ -63,11 +64,23 @@ npm run dev          # http://localhost:3000 (proxies /api to :8000)
 cd backend
 .\.venv\Scripts\python.exe -m pytest      # offline, no LLM or browser
 .\.venv\Scripts\python.exe tests\live\run_search.py --scenario biotech   # real search, report in tests\live\out
-.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\pre-commit.exe run --all-files           # the commit checks, on everything
 
 cd ..\frontend
 npm run build
 ```
+
+## Pre-commit hooks
+
+`git commit` checks the backend with `ruff check --fix`, `ruff format`, `ty` (types) and
+`complexipy` (no function over a cognitive complexity of 15). If ruff changes a file, stage it
+and commit again. The versions are pinned in `.pre-commit-config.yaml`,
+`tools/pre-commit/ty_check.py` and `backend/requirements-dev.txt`: change them together.
+
+Run `pre-commit install` once in each clone (see Setup). The first run downloads the tools and
+needs a network connection; `ty` builds its own cached environment from
+`backend/requirements.txt`. If a check is wrong about one line, suppress that rule there with a
+reason: `# noqa: <rule>` (ruff) or `# ty: ignore[<rule>]` (ty).
 
 ## Settings (environment variables)
 

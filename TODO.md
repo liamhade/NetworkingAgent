@@ -23,6 +23,8 @@
 
 ## Done
 
+- [x] (**pre-commit checks**) Ruff, ty and complexipy run on the backend before every commit (issue #7). See "Pre-commit hooks" in the README.
+
 - [x] (**live search runs**) Run the real search pipeline from the codebase and read the results by hand, without the deployed app. See `backend/tests/live/README.md`.
 
 - [x] (**search for what the user wants**) The search criteria decide which jobs are found and ranked first; the background only checks the requirements. A resume no longer overwrites what the user is looking for. See PR #6.
