@@ -191,3 +191,12 @@ def auth_enabled() -> bool:
     """True when Supabase is configured: every `/api` call then needs a signed-in user.
     Otherwise (development, tests) everything runs as TEST_USER."""
     return bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY)
+
+
+APOLLO_API_KEY = os.environ.get("APOLLO_API_KEY", "").strip()
+"""Apollo API key for the "Get email" button (see `apollo`). Unset: the button is hidden.
+Never log it or send it to the browser."""
+
+APOLLO_MAX_LOOKUPS_PER_DAY = max(0, int(os.environ.get("APOLLO_MAX_LOOKUPS_PER_DAY", "25")))
+"""Email lookups one user may make per UTC day; each can spend an Apollo credit (0 turns
+lookups off)."""

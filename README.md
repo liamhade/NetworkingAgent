@@ -102,6 +102,8 @@ reason: `# noqa: <rule>` (ruff) or `# ty: ignore[<rule>]` (ty).
 | `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | | Free USAJOBS key and the email it was registered with; unset skips federal jobs |
 | `USAJOBS_MAX_QUERIES` | `2` | Most USAJOBS searches per run (`0` turns it off) |
 | `USAJOBS_RESULTS` | `10` | Jobs kept from each USAJOBS search |
+| `APOLLO_API_KEY` | | [Apollo](https://docs.apollo.io/reference/people-enrichment) key for **Get email** on people (work email only; unset hides the button) |
+| `APOLLO_MAX_LOOKUPS_PER_DAY` | `25` | Email lookups per user per UTC day; each can spend an Apollo credit |
 | `LINKEDIN_MESSAGE_MAX_CHARS` | `300` | Upper bound on each example LinkedIn connection note |
 | `MAX_CONCURRENT_SEARCHES` | `2` | Searches that may run at once; another is refused with HTTP 429 |
 | `READ_TIMEOUT_S` | `8` | Seconds a batch of page reads may take; slower pages are skipped |

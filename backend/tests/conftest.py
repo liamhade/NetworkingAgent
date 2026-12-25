@@ -117,6 +117,15 @@ def email_off(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def apollo_off(monkeypatch: pytest.MonkeyPatch):
+    """Never let tests spend Apollo credits, whatever `.env` holds."""
+    import config
+
+    monkeypatch.setattr(config, "APOLLO_API_KEY", "")
+    monkeypatch.setattr(config, "APOLLO_MAX_LOOKUPS_PER_DAY", 25)
+
+
+@pytest.fixture(autouse=True)
 def every_board_on(request, monkeypatch: pytest.MonkeyPatch):
     """Pipeline tests predate the narrower defaults (`catalog.DEFAULT_ON`) and expect every
     board on unless they say otherwise. Mark a test `real_board_defaults` to keep the real ones.

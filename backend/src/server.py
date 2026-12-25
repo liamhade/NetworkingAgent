@@ -26,6 +26,7 @@ import resume
 import search_runs
 import tools
 from admin import overview as admin_overview
+from apollo import routes as email_routes
 from auth import access, passwords, session, supabase
 from digests import routes as digest_routes
 from digests import scheduler as digest_scheduler
@@ -89,6 +90,7 @@ app.add_middleware(
 )
 app.add_middleware(session.SessionMiddleware)
 app.include_router(digest_routes.router)
+app.include_router(email_routes.router)
 
 
 @app.exception_handler(supabase.AuthError)

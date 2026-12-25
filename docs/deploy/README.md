@@ -88,6 +88,8 @@ Locally without Docker: `cd backend\src` then `..\.venv\Scripts\python.exe -m au
 | `ACCESS_REQUEST_EMAIL` | yes | Your inbox: people email it from their own address to ask for access. Shown on the sign-in page (public). Unset: the page just says to ask you |
 | `OWNER_EMAIL` | yes | Your account email: always approved, and the only account that sees the **Admin** tab (whitelist, every user's LLM usage) |
 | `USAJOBS_API_KEY`, `USAJOBS_EMAIL` | optional | Federal jobs board |
+| `APOLLO_API_KEY` | optional | **Get email** on people. The key must be allowed to call `api/v1/people/match` (or be a master key); lookups spend your Apollo credits |
+| `APOLLO_MAX_LOOKUPS_PER_DAY` | optional | Default `25` per user |
 | `RESEND_API_KEY`, `DIGEST_FROM_EMAIL` | for digests | Scheduled email digests. Verify a domain at resend.com, then set the sender, e.g. `Enishi <digest@yourdomain.com>`. HTTPS API, so it works on Railway plans that block SMTP |
 | `APP_BASE_URL` | off Railway | Public address for links in emails. On Railway it defaults to `RAILWAY_PUBLIC_DOMAIN`; set it if you use a custom domain |
 | `MAX_CONCURRENT_SEARCHES` | recommended | Default 2: a 3rd simultaneous search gets "too many searches". Measured 2026-11-24: 5 at once took 70-90 s each (vs ~66 s alone), peaking at 229 MB RAM and 0.8 CPU core, so `5` fits a 512 MB instance |
