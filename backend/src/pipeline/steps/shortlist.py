@@ -35,6 +35,16 @@ def _has(stem: str, words: list[str]) -> bool:
     )
 
 
+def _distinctive(text: str) -> list[str]:
+    """The words of `text` that aren't in every other job title."""
+    return [w for w in _TERM.findall(text.lower()) if w not in _COMMON_TITLE_WORDS | _FILLER]
+
+
+def is_generic(phrase: str) -> bool:
+    """True for "software engineer", False for "bioinformatics" or "AI engineer"."""
+    return not _distinctive(phrase)
+
+
 def goal_hits(job: Job, goal_terms: list[str]) -> int:
     """How strongly the listing shows what the user asked for: 2 for every goal term in the
     title; 1 for one in the company, summary or level, or for a term whose distinctive word is
@@ -45,7 +55,7 @@ def goal_hits(job: Job, goal_terms: list[str]) -> int:
     hits = 0
     for term in dict.fromkeys(t.lower() for t in goal_terms):
         words = _TERM.findall(term)
-        distinctive = [_stem(w) for w in words if w not in _COMMON_TITLE_WORDS | _FILLER]
+        distinctive = [_stem(w) for w in _distinctive(term)]
         if not distinctive:
             continue
         stems = [_stem(w) for w in words]

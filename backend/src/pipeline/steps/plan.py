@@ -1,6 +1,7 @@
 """The `plan` node: profile to role titles and board queries."""
 
 import logging
+import re
 from typing import TypeVar
 
 from langchain_core.language_models import BaseChatModel
@@ -11,12 +12,14 @@ import config
 import prompts
 from boards import on_boards
 from pipeline.state import (
+    BuiltinJobQuery,
     CompanyAliases,
     PipelineState,
     SearchPlan,
     UsajobsQuery,
 )
 from pipeline.steps.common import call, format_profile, short, status, structured
+from pipeline.steps.shortlist import is_generic
 from pipeline.targets import MAX_ALIASES, company_id
 from schemas import (
     SearchRequest,
@@ -90,7 +93,7 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
                 : prompts.max_role_titles(roles)
             ],
             "goal_terms": [t.strip() for t in plan.goal_terms if t.strip()][:MAX_GOAL_TERMS],
-            "builtin_jobs": plan.builtin_jobs[:max_jobs],
+            "builtin_jobs": [_widen(q, plan.seniority) for q in plan.builtin_jobs[:max_jobs]],
             "builtin_companies": plan.builtin_companies[:1],
             "conservation_jobs": plan.conservation_jobs[:max_jobs],
             "usajobs": [q for q in plan.usajobs if _usajobs_wanted(q)][:max_usajobs],
@@ -121,6 +124,18 @@ def cap_plan(plan: SearchPlan, request: SearchRequest) -> SearchPlan:
     ):
         plan.google_queries = [google_fallback_query(plan, request)]
     return plan
+
+
+def _widen(query: BuiltinJobQuery, seniority: str) -> BuiltinJobQuery:
+    """The query without a category when its phrase is specific (BuiltIn files "bioinformatics"
+    jobs under several, so any one hides most of them), and with the user's level when they
+    are starting out (else directors fill the results)."""
+    updates: dict = {}
+    if query.search.strip() and not is_generic(query.search):
+        updates["category"] = None
+    if not query.experience_levels and re.search(r"\b(entry|junior)\b", seniority, re.I):
+        updates["experience_levels"] = ["entry-level", "junior"]
+    return query.model_copy(update=updates)
 
 
 def _any_level(query: T) -> T:

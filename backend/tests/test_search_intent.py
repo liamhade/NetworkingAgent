@@ -10,7 +10,7 @@ from pipeline_fakes import REQUEST, plan
 
 import prompts
 from pipeline import steps
-from pipeline.state import Job, JobPosting, JobRank, JobRanking, SearchPlan
+from pipeline.state import BuiltinJobQuery, Job, JobPosting, JobRank, JobRanking, SearchPlan
 from pipeline.steps.filter import filter_jobs
 from pipeline.steps.listing_pages import is_listing_page, without_listing_pages
 from pipeline.steps.plan import cap_plan
@@ -167,6 +167,22 @@ def test_the_plan_is_about_the_goal_and_keeps_its_terms() -> None:
     terms = [" LLM ", "", *(f"t{i}" for i in range(20))]
     capped = cap_plan(plan(goal_terms=terms), REQUEST)
     assert capped.goal_terms[0] == "LLM" and len(capped.goal_terms) == 8
+
+
+def test_a_specific_board_search_is_not_narrowed_by_category_or_filled_with_directors() -> None:
+    def query(search: str) -> BuiltinJobQuery:
+        return BuiltinJobQuery(
+            search=search, category="data-analytics", experience_levels=[], remote_preferences=[]
+        )
+
+    planned = plan(
+        seniority="entry level", builtin_jobs=[query("bioinformatics"), query("data analyst")]
+    )
+    specific, broad = cap_plan(planned, REQUEST).builtin_jobs
+    assert (specific.category, broad.category) == (None, "data-analytics")
+    assert specific.experience_levels == ["entry-level", "junior"]
+    senior = planned.model_copy(update={"seniority": "senior"})
+    assert cap_plan(senior, REQUEST).builtin_jobs[0].experience_levels == []
 
 
 def test_the_ranker_must_score_goal_and_background_apart() -> None:
