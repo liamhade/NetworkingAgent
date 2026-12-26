@@ -481,7 +481,7 @@ export interface AuthConfig {
   enabled: boolean
   /** `LOCAL_DEV_MODE`: any credentials sign in as TEST_USER. */
   local_dev?: boolean
-  /** Where "Continue with Google" goes; empty or absent when it isn't set up. */
+  /** Where the Google button goes; empty or absent when it isn't set up. */
   google_url?: string
 }
 

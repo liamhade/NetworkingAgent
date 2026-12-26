@@ -40,21 +40,21 @@ const open = () => render(<AuthGate>app content</AuthGate>)
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('access page', () => {
-  it('requests access only when asked, then waits', async () => {
+describe('permission pages', () => {
+  it('requests permission only when asked, then waits', async () => {
     const later = '2030-01-02T10:00:00Z'
     const server = stubBackend(
       state(),
       state({ status: 'pending', emailed: true, resend_at: later }),
     )
     open()
-    const button = await screen.findByRole('button', { name: 'Request access' })
+    const button = await screen.findByRole('button', { name: 'Click here to request permission' })
     expect(server.calls).not.toContain('POST /api/access/request')
 
     await userEvent.click(button)
-    expect(await screen.findByRole('heading', { name: 'Waiting for approval' })).toBeTruthy()
-    expect(screen.getByText(/We emailed the owner/).textContent).toContain('send another after')
-    expect(screen.queryByRole('button', { name: /Email the owner/ })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Awaiting permission' })).toBeTruthy()
+    expect(screen.getByText(/has not yet approved your permission request/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /again$/ })?.textContent).toBe('Check again')
     expect(screen.queryByText('app content')).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }))
@@ -68,18 +68,18 @@ describe('access page', () => {
     const failed = state({ status: 'pending', problem: 'We couldn’t email the owner.' })
     stubBackend(state(), failed)
     open()
-    await userEvent.click(await screen.findByRole('button', { name: 'Request access' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Click here to request permission' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t email')
-    expect(screen.getByRole('button', { name: 'Email the owner again' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Send the request again' })).toBeEnabled()
   })
 
   it('shows a refusal with only a way out', async () => {
     stubBackend(state({ status: 'denied' }))
     open()
-    expect(await screen.findByRole('heading', { name: 'Access declined' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /access|again/i })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Permission denied' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /request|again/i })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy()
   })
 
   it('takes over from the app when access is removed', async () => {
@@ -88,6 +88,6 @@ describe('access page', () => {
     expect(await screen.findByText('app content')).toBeTruthy()
     server.access = state({ status: 'denied' })
     await getCurrentUser().catch(() => {})
-    expect(await screen.findByRole('heading', { name: 'Access declined' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Permission denied' })).toBeTruthy()
   })
 })

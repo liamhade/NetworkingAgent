@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getAuthConfig, isNoAccess, NO_ACCESS_EVENT, signOut, UNAUTHORIZED_EVENT } from '@/api'
+import { AuthPanel } from '@/components/auth-panel'
 import { AccessPage } from '@/pages/access'
-import { SignInPage } from '@/pages/sign-in'
+import { LoginPage } from '@/pages/login'
+import { RegisterPage } from '@/pages/register'
 import { AuthContext } from '@/utils/auth-context'
+import { leaveAuthPage, useAuthPage } from '@/utils/auth-page'
 
 type Phase = 'checking' | 'signed-in' | 'signed-out' | 'no-access' | 'offline'
 
@@ -15,7 +18,7 @@ async function currentPhase(signal?: AbortSignal): Promise<Phase> {
 
 /**
  * Shows the app only to a signed-in, approved user. Asks `/api/auth/config` and `/api/me`, then
- * goes back to the sign-in page whenever any API call answers 401, or to the access page when
+ * goes back to the login page whenever any API call answers 401, or to the permission page when
  * the account isn't approved. Children remount on every sign-in, so one user's data never
  * lingers for the next.
  */
@@ -25,6 +28,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [localDev, setLocalDev] = useState(false)
   const [googleUrl, setGoogleUrl] = useState('')
   const [session, setSession] = useState(0)
+  const authPage = useAuthPage()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -55,6 +59,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   /** After signing in, or being approved: see what this account may open. */
   const enter = useCallback(async () => {
     const next = await currentPhase().catch((): Phase => 'offline')
+    if (next === 'signed-in' || next === 'no-access') leaveAuthPage()
     setSession((n) => n + 1)
     setPhase(next)
   }, [])
@@ -70,16 +75,17 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (phase === 'checking') return null
   if (phase === 'offline') {
     return (
-      <main className="auth-page">
-        <div className="card auth-card">
-          <h1>Can&rsquo;t reach the server</h1>
-          <p className="hint">Check your connection and reload the page.</p>
-        </div>
-      </main>
+      <AuthPanel title="Can’t reach the server">
+        <p>Check your connection and reload the page.</p>
+      </AuthPanel>
     )
   }
   if (phase === 'signed-out') {
-    return <SignInPage localDev={localDev} googleUrl={googleUrl} onSignedIn={enter} />
+    // Local dev mode has no accounts to create.
+    if (authPage === 'register' && !localDev) {
+      return <RegisterPage googleUrl={googleUrl} onSignedIn={enter} />
+    }
+    return <LoginPage localDev={localDev} googleUrl={googleUrl} onSignedIn={enter} />
   }
   if (phase === 'no-access') return <AccessPage onApproved={enter} onSignOut={handleSignOut} />
   return (

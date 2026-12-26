@@ -1,46 +1,71 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getAccess, requestAccess, type AccessState } from '@/api'
-import { BrandMark } from '@/components/brand-mark'
-import { fullDateFormat } from '@/utils/format-date'
+import { AuthPanel } from '@/components/auth-panel'
 
 interface AccessPageProps {
   onApproved: () => void
   onSignOut: () => void
 }
 
-const HEADINGS = {
-  none: 'Request access',
-  pending: 'Waiting for approval',
+const TITLES = {
+  none: 'Request permission',
+  pending: 'Awaiting permission',
   approved: 'You’re in',
-  denied: 'Access declined',
+  denied: 'Permission denied',
 }
 
-function Explanation({ state }: { state: AccessState }) {
-  const who = <strong>{state.email}</strong>
+interface BodyProps {
+  state: AccessState
+  busy: boolean
+  /** They checked again and are still waiting. */
+  checked: boolean
+  onRequest: () => void
+  onCheck: () => void
+}
+
+function Body({ state, busy, checked, onRequest, onCheck }: BodyProps) {
   if (state.status === 'denied') {
-    return <p className="hint">The owner declined access for {who}.</p>
+    return <p>An administrator denied your permission request.</p>
   }
   if (state.status === 'none') {
     return (
-      <p className="hint">
-        You&rsquo;re signed in as {who}, which isn&rsquo;t on the guest list yet. Requesting access
-        emails the owner.
-      </p>
+      <>
+        <p>I&rsquo;m sorry, but you don&rsquo;t have permission to access Enishi yet.</p>
+        <p>
+          Click{' '}
+          <button
+            type="button"
+            className="btn pri xs"
+            aria-label="Click here to request permission"
+            disabled={busy}
+            onClick={onRequest}
+          >
+            here
+          </button>{' '}
+          to request permission.
+        </p>
+      </>
     )
   }
   return (
-    <p className="hint">
-      {state.emailed
-        ? 'We emailed the owner about '
-        : 'Your request is on the owner’s list, but no email has reached them for '}
-      {who}.
-      {state.resend_at &&
-        ` You can send another after ${fullDateFormat.format(new Date(state.resend_at))}.`}
-    </p>
+    <>
+      <p>An administrator has not yet approved your permission request.</p>
+      <div className="auth-acts">
+        <button type="button" className="btn sm" disabled={busy} onClick={onCheck}>
+          Check again
+        </button>
+        {!state.resend_at && (
+          <button type="button" className="btn sm" disabled={busy} onClick={onRequest}>
+            Send the request again
+          </button>
+        )}
+        <span role="status">{checked && 'Not approved yet.'}</span>
+      </div>
+    </>
   )
 }
 
-/** What a signed-in account that isn't approved sees instead of the app. */
+/** What a signed-in account without permission sees instead of the app. */
 export function AccessPage({ onApproved, onSignOut }: AccessPageProps) {
   const [state, setState] = useState<AccessState | null>(null)
   const [error, setError] = useState('')
@@ -51,10 +76,12 @@ export function AccessPage({ onApproved, onSignOut }: AccessPageProps) {
     async (call: () => Promise<AccessState>) => {
       setBusy(true)
       setError('')
+      setChecked(false)
       try {
         const next = await call()
         if (next.status === 'approved') return onApproved()
         setState(next)
+        setChecked(call === getAccess)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')
       } finally {
@@ -71,59 +98,30 @@ export function AccessPage({ onApproved, onSignOut }: AccessPageProps) {
   }, [onApproved])
 
   const problem = error || state?.problem
-  const canSend = state?.status === 'none' || (state?.status === 'pending' && !state.resend_at)
+  if (!state && !problem) return null
 
   return (
-    <main className="auth-page">
-      <div className="card auth-card">
-        <p className="auth-brand auth-mark">
-          <BrandMark size={32} />
-          enishi
-        </p>
-        {state && (
-          <>
-            <h1>{HEADINGS[state.status]}</h1>
-            <Explanation state={state} />
-          </>
-        )}
-        {problem && (
-          <div className="alert" role="alert">
-            {problem}
-          </div>
-        )}
-        {canSend && (
-          <button
-            type="button"
-            className="btn pri auth-submit"
-            disabled={busy}
-            onClick={() => {
-              setChecked(false)
-              load(requestAccess)
-            }}
-          >
-            {state.status === 'none' ? 'Request access' : 'Email the owner again'}
-          </button>
-        )}
-        {state?.status === 'pending' && (
-          <button
-            type="button"
-            className="btn auth-submit"
-            disabled={busy}
-            onClick={async () => {
-              await load(getAccess)
-              setChecked(true)
-            }}
-          >
-            Check again
-          </button>
-        )}
-        <p className="auth-switch" role="status">
-          {checked && state?.status === 'pending' && 'Not approved yet. '}
-          <button type="button" className="link-btn" onClick={onSignOut}>
-            Sign out
-          </button>
-        </p>
-      </div>
-    </main>
+    <AuthPanel title={state ? TITLES[state.status] : 'Something went wrong'}>
+      {state && (
+        <Body
+          state={state}
+          busy={busy}
+          checked={checked}
+          onRequest={() => load(requestAccess)}
+          onCheck={() => load(getAccess)}
+        />
+      )}
+      {problem && (
+        <div className="alert" role="alert">
+          {problem}
+        </div>
+      )}
+      <p className="auth-switch">
+        {state && <span className="auth-who">Signed in as {state.email}. </span>}
+        <button type="button" className="link-btn" onClick={onSignOut}>
+          Sign out
+        </button>
+      </p>
+    </AuthPanel>
   )
 }

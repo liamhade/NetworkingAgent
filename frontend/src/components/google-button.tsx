@@ -1,5 +1,5 @@
-/** "Continue with Google", per https://developers.google.com/identity/branding-guidelines. */
-export function GoogleButton({ href }: { href: string }) {
+/** Styled per https://developers.google.com/identity/branding-guidelines. */
+export function GoogleButton({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <a className="google-btn" href={href}>
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48">
@@ -20,7 +20,7 @@ export function GoogleButton({ href }: { href: string }) {
           d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
         />
       </svg>
-      Continue with Google
+      {children}
     </a>
   )
 }
