@@ -68,7 +68,7 @@ def authorization_url(flow: Flow) -> str:
         "client_id": config.GCP_OAUTH_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": _redirect_uri(),
-        "scope": "openid email profile",
+        "scope": "openid email",  # nothing else about the person is needed or kept
         "state": flow.state,
         "nonce": flow.nonce,
         "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),

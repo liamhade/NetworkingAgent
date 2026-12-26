@@ -48,14 +48,20 @@ def request_email(
 _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Enishi access request</title><style>
-:root{{color-scheme:light dark;--bg:#faf6f0;--text:#2b2420;--accent:#c2410c;--on:#fff}}
+:root{{color-scheme:light dark;--bg:#faf6f0;--panel:#f2ebe0;--line:#e4d9c8;--text:#2b2420;
+--accent:#c2410c;--on:#fff;--shadow:0 1px 2px rgba(60,40,20,.06),0 4px 14px rgba(60,40,20,.06)}}
 @media (prefers-color-scheme:dark){{
-:root{{--bg:#0a0a0b;--text:#f2f4f7;--accent:#7dc4ff;--on:#04121f}}}}
+:root{{--bg:#0a0a0b;--panel:#1e1f23;--line:#2e3036;--text:#f2f4f7;--accent:#7dc4ff;
+--on:#04121f;--shadow:0 1px 2px rgba(0,0,0,.4),0 4px 14px rgba(0,0,0,.35)}}}}
 body{{font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text);
-max-width:440px;margin:15vh auto;padding:0 20px;overflow-wrap:anywhere}}
+margin:0;min-height:100vh;display:grid;place-items:center}}
+main{{box-sizing:border-box;width:calc(100% - 48px);max-width:420px;margin:24px;padding:32px;
+background:var(--panel);border:1px solid var(--line);border-radius:14px;
+box-shadow:var(--shadow);overflow-wrap:anywhere}}
+h1{{font:600 26px/1.25 Fraunces,Georgia,serif;margin:0}}
 button{{font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:10px;
 background:var(--accent);color:var(--on);cursor:pointer}}
-</style></head><body>{body}</body></html>"""
+</style></head><body><main>{body}</main></body></html>"""
 
 _HEADERS = {
     "Referrer-Policy": "no-referrer",
@@ -89,7 +95,7 @@ def decided(email: str, approved: bool) -> HTMLResponse:
     who = f"<strong>{escape(email)}</strong>"
     if approved:
         return _page(f"<h1>Access given</h1><p>{who} can now use Enishi.</p>")
-    return _page(f"<h1>Request denied</h1><p>{who} stays off the whitelist.</p>")
+    return _page(f"<h1>Request denied</h1><p>{who} can't use Enishi.</p>")
 
 
 def dead_link() -> HTMLResponse:

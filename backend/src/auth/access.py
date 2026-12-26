@@ -157,7 +157,7 @@ def approve(email: str) -> Entry:
 def deny(email: str) -> Entry:
     """Block an email. Raises `ValueError` for the owner, who can't be locked out."""
     if is_owner(email):
-        raise ValueError("The owner's email can't be removed from the whitelist.")
+        raise ValueError("The owner is always allowed and can't be denied.")
     return _decide(email, "denied")
 
 

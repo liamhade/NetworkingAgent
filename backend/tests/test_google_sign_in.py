@@ -151,7 +151,7 @@ def test_start_sends_state_nonce_and_pkce(idp: FakeGoogle) -> None:
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie and "max-age=600" in cookie
     query = _start(client)
-    assert query["scope"] == "openid email profile"
+    assert query["scope"] == "openid email"
     assert query["redirect_uri"] == f"{BASE}/api/auth/google/callback"
     assert query["code_challenge_method"] == "S256"
     assert query["state"] and query["nonce"]

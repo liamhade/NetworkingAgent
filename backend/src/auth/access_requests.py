@@ -27,7 +27,7 @@ DAILY_CAP = 20
 DECISION_PATH = "/api/auth/decision"
 Action = Literal["confirm", "deny"]
 
-NOT_SENT = "Your request is saved, but we couldn't email the owner. Please try again."
+NOT_SENT = "Your request is saved, but we couldn't email an administrator. Please try again."
 TOO_MANY = (
     "Your request is saved, but too many request emails went out today. Please try again tomorrow."
 )
