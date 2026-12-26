@@ -106,7 +106,7 @@ describe('Admin tab', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).toBeTruthy()
     const ben = within(table).getByRole('row', { name: /ben@x\.com/ })
     expect(within(ben).getByText('$1.25')).toBeTruthy()
-    expect(within(table).getByRole('row', { name: /boss@x\.com/ }).textContent).toContain('Owner')
+    expect(within(table).getByRole('row', { name: /boss@x\.com/ }).textContent).toContain('you')
   })
 
   it('says whether a waiting address was verified', async () => {
@@ -115,31 +115,46 @@ describe('Admin tab', () => {
     expect(within(rowOf(/ben@x\.com/)).queryByText('Unverified email')).toBeNull()
   })
 
-  it('approves a pending request', async () => {
+  it('allows or denies a pending request', async () => {
     const { requests, rowOf, user } = await openAdmin()
-    await user.click(within(rowOf(/ann@x\.com/)).getByRole('button', { name: /Approve/ }))
-    await waitFor(() => expect(within(rowOf(/ann@x\.com/)).getByText('Whitelisted')))
+    const ann = () => within(rowOf(/ann@x\.com/))
+    expect(ann().getByText('pending')).toBeTruthy()
+    expect(ann().getByRole('button', { name: /^Deny/ })).toBeTruthy()
+    await user.click(ann().getByRole('button', { name: /^Allow/ }))
+    expect(await ann().findByRole('combobox')).toHaveValue('approved')
     expect(requests).toContain('PUT /api/admin/whitelist')
+    // "Pending" can't be restored, so there is nothing to undo.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 
-  it('removes a whitelisted email after confirming', async () => {
+  it('changes a permission from its dropdown, with Undo', async () => {
     const { requests, rowOf, user } = await openAdmin()
-    await user.click(within(rowOf(/ben@x\.com/)).getByRole('button', { name: 'Remove' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm remove' }))
-    await waitFor(() => expect(within(rowOf(/ben@x\.com/)).getByText('Removed')))
+    const permission = () => within(rowOf(/ben@x\.com/)).getByRole('combobox')
+    await user.selectOptions(permission(), 'denied')
+    await waitFor(() => expect(permission()).toHaveValue('denied'))
     expect(requests).toContain('DELETE /api/admin/whitelist/ben%40x.com')
+    await user.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(permission()).toHaveValue('approved'))
   })
 
-  it('adds a new email', async () => {
+  it('never offers to change the owner', async () => {
+    const { rowOf } = await openAdmin()
+    const boss = within(rowOf(/boss@x\.com/))
+    expect(boss.getByText('allowed')).toBeTruthy()
+    expect(boss.queryByRole('combobox')).toBeNull()
+    expect(boss.queryByRole('button')).toBeNull()
+  })
+
+  it('allows an email in advance', async () => {
     const { user } = await openAdmin()
-    await user.type(screen.getByLabelText('Add to whitelist'), 'new@x.com')
-    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await user.type(screen.getByLabelText('Allow an email in advance'), 'new@x.com')
+    await user.click(screen.getByRole('button', { name: 'Allow' }))
     expect(await screen.findByRole('row', { name: /new@x\.com/ })).toBeTruthy()
   })
 
   it('resets a password and shows the temporary one once', async () => {
     const { requests, rowOf, user } = await openAdmin()
-    await user.click(within(rowOf(/ben@x\.com/)).getByRole('button', { name: 'Reset password' }))
+    await user.click(within(rowOf(/ben@x\.com/)).getByRole('button', { name: /^Reset password/ }))
     await user.click(screen.getByRole('button', { name: 'Confirm reset' }))
     expect(await screen.findByText('Temp-Pass-123')).toBeTruthy()
     expect(requests).toContain('POST /api/admin/users/ben%40x.com/reset-password')

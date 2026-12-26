@@ -459,18 +459,24 @@ select.auto{width:auto}
 .rdesc{font-size:13.5px;color:var(--text2);margin-top:2px;max-width:70ch}
 .pill.tight{padding:0 7px}
 
-/* Sign-in / sign-up (components/auth-gate.tsx, pages/sign-in.tsx) */
+/* Login, register and permission pages (components/auth-panel.tsx); .auth-card is also the change-password dialog */
 .auth-page{min-height:var(--vh);display:grid;place-items:center;padding:24px;background:var(--bg)}
 .auth-card{width:100%;max-width:400px;padding:28px;display:flex;flex-direction:column;gap:14px}
 .auth-card h1{font-size:26px}
 .auth-card > .hint{margin:-6px 0 4px;color:var(--text2);font-size:14px}
+.auth-panel{max-width:420px;padding:32px;background:var(--alt);box-shadow:var(--shadow)}
+.auth-form{display:flex;flex-direction:column;gap:14px}
+.auth-acts{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:14px;color:var(--text2)}
+.auth-panel .btn.xs{margin:0 2px}
+.auth-panel > .auth-switch{margin-top:6px}
 .auth-card .alert{margin:0}
 .auth-submit{width:100%;margin-top:4px}
 .auth-switch{margin:0;font-size:14px;color:var(--text2);text-align:center}
 .auth-mark{margin:0;font:600 18px var(--head);color:var(--text2)}
-.auth-card .hint strong{overflow-wrap:anywhere}
+.auth-who{overflow-wrap:anywhere}
+.auth-switch a{font-weight:700;color:var(--accent-h)}
 .auth-or{display:flex;align-items:center;gap:10px;margin:0;font-size:13px;color:var(--text2)}
-.auth-or::before,.auth-or::after{content:'';flex:1;border-top:1px solid var(--border)}
+.auth-or::before,.auth-or::after{content:'';flex:1;border-top:1px solid var(--input)}
 /* Google's own colours, not theme tokens: its branding guidelines fix them. */
 .google-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:40px;padding:0 12px;border:1px solid #747775;border-radius:10px;background:#FFFFFF;color:#1F1F1F;font:500 14px/20px 'Google Sans','Roboto',var(--ui);text-decoration:none}
 .google-btn:hover{box-shadow:var(--shadow)}
@@ -531,14 +537,13 @@ select.auto{width:auto}
   .nav a[aria-current=page]:after{left:8px;right:8px}
 }
 
-/* Admin (owner only): whitelist form and users table */
+/* Admin (owner only): permissions and usage per user */
 .pill.bad{background:var(--danger-t);color:var(--danger)}
 .muted{color:var(--text2)}
-.admin-add{padding:16px 18px;margin-bottom:18px}
-.admin-add-row{display:flex;gap:10px;flex-wrap:wrap}
-.admin-add-row input{flex:1 1 260px;width:auto}
-.admin-add .hint{font-size:13px;color:var(--text2);margin-top:8px}
-.admin-table-wrap{overflow-x:auto}
+.admin-add-row{display:flex;gap:10px}
+.admin-add-row input{flex:1 1 250px;min-width:0;min-height:40px;padding:8px 12px;font-size:14px}
+.admin-add-row .btn{flex:none}
+.admin-table-wrap{position:relative;overflow-x:auto}
 .admin-table{width:100%;border-collapse:collapse;font-size:14px}
 .admin-table th,.admin-table td{padding:10px 14px;text-align:left;border-bottom:1px solid var(--border);white-space:nowrap;vertical-align:middle}
 .admin-table thead th{font-size:12.5px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;background:var(--alt)}
@@ -548,6 +553,14 @@ select.auto{width:auto}
 .admin-table tfoot th,.admin-table tfoot td{font-weight:700;border-bottom:0}
 .admin-table .r{text-align:right}
 .admin-email{display:inline-flex;align-items:center;gap:8px}
+/* A native select drawn as a pill, so its menu isn't clipped by the scrolling table. */
+select.perm{width:auto;min-height:30px;padding:2px 30px 2px 12px;border:1px solid transparent;border-radius:999px;font-size:13px;font-weight:700;background-color:var(--alt);background-position:right 8px center;cursor:pointer}
+select.perm:hover{border-color:var(--input)}
+select.perm.approved{background-color:var(--con-t);color:var(--con-d)}
+select.perm.denied{background-color:var(--danger-t);color:var(--danger)}
+select.perm option{background:var(--surface);color:var(--text)}
+.perm-pending{display:inline-flex;align-items:center;gap:6px}
+.usage-detail{display:block;font-size:12.5px;font-weight:400;color:var(--text2)}
 .admin-acts{display:flex;gap:6px;justify-content:flex-end}
 .admin-temp{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;margin-bottom:18px;border-color:var(--con)}
 .admin-temp > .i{color:var(--con-d);margin-top:3px}
@@ -562,7 +575,7 @@ select.auto{width:auto}
 .modal-acts{display:flex;gap:10px;justify-content:flex-end}
 .hint.err{color:var(--danger);font-weight:600}
 
-/* LOCAL_DEV_MODE note on the sign-in page */
+/* LOCAL_DEV_MODE note on the login page */
 .dev-note{margin:0;padding:10px 12px;border-radius:var(--r-sm);background:var(--pin-t);color:var(--pin-d);border:1px dashed var(--accent-line);font-size:14px}
 
 /* ---------- sidebar resize handle ---------- */

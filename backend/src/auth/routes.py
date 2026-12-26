@@ -54,7 +54,7 @@ class AuthConfig(BaseModel):
     local_dev: bool = False
     """`LOCAL_DEV_MODE`: any credentials sign in as TEST_USER."""
     google_url: str = ""
-    """Where "Continue with Google" goes; empty when it isn't set up. On `APP_BASE_URL`, so the
+    """Where the Google button goes; empty when it isn't set up. On `APP_BASE_URL`, so the
     state cookie is set on the host Google returns to."""
 
 
