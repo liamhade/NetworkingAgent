@@ -23,7 +23,7 @@ interface LoginPageProps {
   onSignedIn: () => void
   /** `LOCAL_DEV_MODE`: any email and password (even empty) sign in as TEST_USER. */
   localDev?: boolean
-  /** Where "Log in with Google" goes; empty hides the button. */
+  /** Where "Sign in with Google" goes; empty hides the button. */
   googleUrl?: string
 }
 
@@ -83,7 +83,7 @@ export function LoginPage({ onSignedIn, localDev = false, googleUrl = '' }: Logi
       {!localDev && googleUrl && (
         <>
           <p className="auth-or">or</p>
-          <GoogleButton href={googleUrl}>Log in with Google</GoogleButton>
+          <GoogleButton href={googleUrl}>Sign in with Google</GoogleButton>
         </>
       )}
       {!localDev && (

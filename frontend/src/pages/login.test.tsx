@@ -47,15 +47,15 @@ describe('LoginPage', () => {
   })
 })
 
-describe('Log in with Google', () => {
+describe('Sign in with Google', () => {
   afterEach(() => window.history.replaceState(null, '', '/'))
 
   it('links to the server, only when configured', () => {
     const { unmount } = render(<LoginPage onSignedIn={vi.fn()} />)
-    expect(screen.queryByRole('link', { name: 'Log in with Google' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull()
     unmount()
     render(<LoginPage onSignedIn={vi.fn()} googleUrl="https://x.test/api/auth/google/start" />)
-    const link = screen.getByRole('link', { name: 'Log in with Google' })
+    const link = screen.getByRole('link', { name: 'Sign in with Google' })
     expect(link.getAttribute('href')).toBe('https://x.test/api/auth/google/start')
   })
 

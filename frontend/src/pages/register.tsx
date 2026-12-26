@@ -10,7 +10,7 @@ const MIN_PASSWORD = 8
 
 interface RegisterPageProps {
   onSignedIn: () => void
-  /** Where "Register with Google" goes; empty hides the button. */
+  /** Where "Sign up with Google" goes; empty hides the button. */
   googleUrl?: string
 }
 
@@ -70,7 +70,7 @@ export function RegisterPage({ onSignedIn, googleUrl = '' }: RegisterPageProps) 
       {googleUrl && (
         <>
           <p className="auth-or">or</p>
-          <GoogleButton href={googleUrl}>Register with Google</GoogleButton>
+          <GoogleButton href={googleUrl}>Sign up with Google</GoogleButton>
         </>
       )}
       <p className="auth-switch">

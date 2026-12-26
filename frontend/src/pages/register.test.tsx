@@ -41,10 +41,10 @@ describe('RegisterPage', () => {
 
   it('offers Google only when configured', () => {
     const { unmount } = render(<RegisterPage onSignedIn={vi.fn()} />)
-    expect(screen.queryByRole('link', { name: 'Register with Google' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Sign up with Google' })).toBeNull()
     unmount()
     render(<RegisterPage onSignedIn={vi.fn()} googleUrl="https://x.test/start" />)
-    const link = screen.getByRole('link', { name: 'Register with Google' })
+    const link = screen.getByRole('link', { name: 'Sign up with Google' })
     expect(link.getAttribute('href')).toBe('https://x.test/start')
   })
 })
